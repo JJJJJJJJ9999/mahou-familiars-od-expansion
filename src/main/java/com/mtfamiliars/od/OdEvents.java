@@ -1,0 +1,74 @@
+package com.mtfamiliars.od;
+
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.tags.DamageTypeTags;
+import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.damagesource.DamageTypes;
+import net.minecraft.world.effect.MobEffectCategory;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.player.Player;
+import net.neoforged.bus.api.EventPriority;
+import net.neoforged.bus.api.IEventBus;
+import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
+import net.neoforged.neoforge.event.entity.living.MobEffectEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.neoforged.neoforge.event.server.ServerStoppedEvent;
+import net.neoforged.neoforge.event.tick.PlayerTickEvent;
+
+/**
+ * NeoForge 1.21.1 hooks for Od flow. Jump height, safe fall, fall damage, step height and mining speed are real
+ * attributes in 1.21.1 (see OdAttributes), so only the head effects and the armour cap need events here.
+ */
+public final class OdEvents {
+    private OdEvents() {}
+
+    public static void register(IEventBus bus) {
+        bus.addListener(EventPriority.NORMAL, false, PlayerTickEvent.Post.class, e -> {
+            if (e.getEntity() instanceof ServerPlayer sp) {
+                OdManager.tick(sp);
+                com.mtfamiliars.compat.CaliburnCompat.tick(sp);
+            }
+        });
+        // Caliburn damage cap: clamp after Mahou Tsukai's own attack handling and before the beam fires.
+        bus.addListener(EventPriority.LOWEST, false, net.neoforged.neoforge.event.entity.player.AttackEntityEvent.class, e -> {
+            if (!e.getEntity().level().isClientSide)
+                com.mtfamiliars.compat.CaliburnCompat.clamp(e.getEntity().getMainHandItem(), e.getEntity(), net.minecraft.world.entity.EquipmentSlot.MAINHAND);
+        });
+        bus.addListener(EventPriority.HIGHEST, false, net.neoforged.neoforge.event.entity.living.LivingEntityUseItemEvent.Stop.class, e -> {
+            if (!e.getEntity().level().isClientSide) com.mtfamiliars.compat.CaliburnCompat.clamp(e.getItem(), null, null);
+        });
+        bus.addListener(EventPriority.NORMAL, false, PlayerEvent.PlayerLoggedInEvent.class, e -> {
+            if (e.getEntity() instanceof ServerPlayer sp) OdManager.onLogin(sp);
+        });
+        bus.addListener(EventPriority.NORMAL, false, PlayerEvent.PlayerLoggedOutEvent.class, e -> {
+            if (e.getEntity() instanceof ServerPlayer sp) OdManager.onLogout(sp);
+        });
+        bus.addListener(EventPriority.NORMAL, false, PlayerEvent.PlayerRespawnEvent.class, e -> {
+            if (e.getEntity() instanceof ServerPlayer sp) OdManager.onRespawn(sp);
+        });
+        bus.addListener(EventPriority.NORMAL, false, PlayerEvent.PlayerChangedDimensionEvent.class, e -> {
+            if (e.getEntity() instanceof ServerPlayer sp) OdManager.onRespawn(sp);
+        });
+        bus.addListener(EventPriority.NORMAL, false, PlayerEvent.StartTracking.class, e -> {
+            if (e.getEntity() instanceof ServerPlayer sp) OdManager.onStartTracking(sp, e.getTarget());
+        });
+        bus.addListener(EventPriority.NORMAL, false, ServerStoppedEvent.class, e -> OdManager.clearRuntime());
+
+        // Head resistances + armour past vanilla's 20-point cap (this event runs before armour is applied).
+        bus.addListener(EventPriority.LOWEST, false, LivingIncomingDamageEvent.class, e -> {
+            if (!(e.getEntity() instanceof Player p) || p.level().isClientSide) return;
+            DamageSource src = e.getSource();
+            boolean poison = (src.is(DamageTypes.MAGIC) && p.hasEffect(MobEffects.POISON)) || src.is(DamageTypes.WITHER);
+            boolean frost = src.is(DamageTypes.FREEZE);
+            e.setAmount(OdManager.adjustIncomingDamage(p, e.getAmount(), src.is(DamageTypeTags.BYPASSES_ARMOR), poison, frost));
+        });
+        // Head: chance to shrug off harmful effects.
+        bus.addListener(EventPriority.LOW, false, MobEffectEvent.Applicable.class, e -> {
+            if (!(e.getEntity() instanceof Player p) || p.level().isClientSide) return;
+            MobEffectInstance inst = e.getEffectInstance();
+            if (inst == null || inst.getEffect().value().getCategory() != MobEffectCategory.HARMFUL) return;
+            if (OdManager.resistsAilment(p)) e.setResult(MobEffectEvent.Applicable.Result.DO_NOT_APPLY);
+        });
+    }
+}
