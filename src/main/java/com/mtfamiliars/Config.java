@@ -1,0 +1,66 @@
+package com.mtfamiliars;
+
+import net.neoforged.neoforge.common.ModConfigSpec;
+
+public final class Config {
+    public static final ModConfigSpec SPEC;
+
+    public static final ModConfigSpec.IntValue BASE_SLOTS;
+    public static final ModConfigSpec.IntValue MAX_SLOTS;
+    public static final ModConfigSpec.IntValue MAHOU_PER_SLOT;
+    public static final ModConfigSpec.IntValue FOLLOW_TELEPORT_DISTANCE;
+    public static final ModConfigSpec.BooleanValue SUMMONS_DROP_LOOT;
+    public static final ModConfigSpec.IntValue REVIVE_COST;
+    public static final ModConfigSpec.DoubleValue PASSIVE_HEAL_AMOUNT;
+    public static final ModConfigSpec.IntValue PASSIVE_HEAL_INTERVAL;
+    public static final ModConfigSpec.BooleanValue PASSIVE_HEAL_OVERWORLD_ONLY;
+    public static final ModConfigSpec.BooleanValue SPECIAL_ATTACKS;
+    public static final ModConfigSpec.BooleanValue CREEPER_SURVIVES;
+    public static final ModConfigSpec.BooleanValue ORDERS_OVERRIDE_ATTACK_LOGIC;
+    public static final ModConfigSpec.DoubleValue EXPERIENCE_FLY_SPEED;
+    public static final ModConfigSpec.BooleanValue SUN_CAPS;
+    public static final ModConfigSpec.DoubleValue FAMILIAR_XP_MULTIPLIER;
+
+    static {
+        ModConfigSpec.Builder b = new ModConfigSpec.Builder();
+        b.push("familiars");
+        BASE_SLOTS = b.comment("Familiar inventory slots every player starts with.")
+                .defineInRange("baseSlots", 6, 1, 15);
+        MAX_SLOTS = b.comment("Maximum familiar inventory slots (the GUI shows at most 15).")
+                .defineInRange("maxSlots", 15, 1, 15);
+        MAHOU_PER_SLOT = b.comment("One extra familiar slot is unlocked for every this much maximum mahou (Mahou Tsukai mana).")
+                .defineInRange("mahouPerSlot", 3000, 1, Integer.MAX_VALUE);
+        FOLLOW_TELEPORT_DISTANCE = b.comment("A following familiar further than this many blocks from its owner teleports to a safe spot next to them.")
+                .defineInRange("followTeleportDistance", 32, 8, 256);
+        SUMMONS_DROP_LOOT = b.comment("If true, summoned familiars drop loot and experience when they die (exploitable).")
+                .define("summonsDropLoot", false);
+        REVIVE_COST = b.comment("Mahou it costs to revive one fallen familiar (shift + right-click its ghost, or Revive All).")
+                .defineInRange("reviveMahouCost", 50, 0, Integer.MAX_VALUE);
+        PASSIVE_HEAL_AMOUNT = b.comment("HP a summoned familiar regains each heal tick while out of combat (0 disables passive healing).")
+                .defineInRange("passiveHealAmount", 1.0, 0.0, 1000.0);
+        PASSIVE_HEAL_INTERVAL = b.comment("Ticks between passive heals (20 ticks = 1 second).")
+                .defineInRange("passiveHealIntervalTicks", 40, 1, 72000);
+        PASSIVE_HEAL_OVERWORLD_ONLY = b.comment("If true, familiars only heal passively in the Overworld.")
+                .define("passiveHealOverworldOnly", true);
+        SPECIAL_ATTACKS = b.comment("Familiars use their mob's signature attack: Warden sonic boom, Creeper explosion,",
+                        "Ghast fireball, Blaze fireballs, Shulker bullets, Evoker fangs. Their attacks never hurt the owner or the owner's familiars.")
+                .define("specialAttacks", true);
+        CREEPER_SURVIVES = b.comment("If true, a familiar Creeper survives its own explosion (with a cooldown). If false it dies and becomes a ghost.")
+                .define("creeperSurvivesExplosion", true);
+        ORDERS_OVERRIDE_ATTACK_LOGIC = b.comment("If true, the attack signal key commands every familiar on the field (an order beats Defensive/Aggressive).",
+                        "If false, only familiars set to Neutral obey attack orders.")
+                .define("ordersOverrideAttackLogic", true);
+        EXPERIENCE_FLY_SPEED = b.comment("Flying speed (blocks per tick) when experiencing a flying familiar (ghast, blaze, phantom, bee, ...).")
+                .defineInRange("experienceFlySpeed", 0.45, 0.05, 2.0);
+        SUN_CAPS = b.comment("Summoned zombies, drowned, skeletons and strays without a helmet get an unbreakable leather cap",
+                        "so they don't burn in daylight. The cap never drops.")
+                .define("sunCaps", true);
+        FAMILIAR_XP_MULTIPLIER = b.comment("Multiplier for the XP familiars earn per kill (a kill is worth half the victim's max health).",
+                        "Familiars level from 1 to 15; level 15 gives +40 max HP, +70% damage and +28% speed.")
+                .defineInRange("familiarXpMultiplier", 1.0, 0.0, 100.0);
+        b.pop();
+        SPEC = b.build();
+    }
+
+    private Config() {}
+}
