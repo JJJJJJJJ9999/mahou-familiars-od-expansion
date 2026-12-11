@@ -1,0 +1,34 @@
+modLoader="javafml"
+loaderVersion="[47,)"
+license="All Rights Reserved"
+
+[[mods]]
+modId="mahou_familiars"
+version="1.0.0"
+displayName="Mahou Tsukai: Familiars"
+authors="You"
+description='''
+An addon for Mahou Tsukai. Bind creatures with the Familiarise scroll; when they die their parchment
+enters your familiar inventory, and you can summon and command them as familiars.
+'''
+
+[[dependencies.mahou_familiars]]
+    modId="forge"
+    mandatory=true
+    versionRange="[47,)"
+    ordering="NONE"
+    side="BOTH"
+
+[[dependencies.mahou_familiars]]
+    modId="minecraft"
+    mandatory=true
+    versionRange="[1.20.1,1.21)"
+    ordering="NONE"
+    side="BOTH"
+
+[[dependencies.mahou_familiars]]
+    modId="mahoutsukai"
+    mandatory=true
+    versionRange="*"
+    ordering="AFTER"
+    side="BOTH"
