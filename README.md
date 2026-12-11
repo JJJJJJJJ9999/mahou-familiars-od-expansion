@@ -1,0 +1,259 @@
+# Mahou Tsukai: Familiars
+
+An addon for **Mahou Tsukai** (stepsword), with two separate projects:
+
+| Folder | Loader | Minecraft | Java |
+|---|---|---|---|
+| `forge-1.20.1/` | Forge 47.x (ForgeGradle 6) | 1.20.1 | 17 |
+| `neoforge-1.21.1/` | NeoForge 21.1.x (ModDevGradle 2) | 1.21.1 | 21 |
+
+Both projects have the same gameplay. They differ only in loader-specific code: networking, events, saved data, GUI rendering and the toml/recipe formats.
+
+## Building
+
+```
+cd forge-1.20.1      # or neoforge-1.21.1
+./gradlew build      # gradlew.bat build on Windows
+```
+The jar is written to `build/libs/`. Put it in `mods/` along with Mahou Tsukai for the same loader and Minecraft version.
+
+The addon does **not** need Mahou Tsukai to compile, because it reads mahou by reflection. To test with `./gradlew runClient`, drop the Mahou Tsukai jar into `run/mods/`, or uncomment the `curse.maven` line in `build.gradle`.
+
+## Gameplay
+
+### Familiarise scroll
+* The scroll is a Mahou Tsukai spell scroll, and the Knowledge Compendium has a **Familiarise** page listing its recipe:
+  1. Place a **Spell Cloth** and draw a blood circle on it.
+  2. Add **2 Powdered Gold + 1 Powdered Eye** to the circle.
+  3. Right-click the circle with an **empty hand** to roll it up into a **Scroll of Familiarise**.
+  The circle must be drawn with your own blood. A message tells you when it's ready, or if it's missing the cloth. Neither Mahou Tsukai version you're using already uses this catalyst combination.
+* The scroll uses Mahou Tsukai's scroll texture and appears in Mahou Tsukai's creative tab. It has no crafting-table recipe.
+* Hold the scroll and **right-click a creature**:
+  * If you are not aiming at a creature, nothing happens and the scroll is **not** used up.
+  * If your familiar inventory is full, the creature is **not** familiarised and the scroll is **not** used up. A message tells you why.
+  * Otherwise the scroll is consumed and the creature is tagged as familiarised for you. Bound creatures don't despawn.
+* When a familiarised creature **dies from any cause** (you, another player, lava, anything else), a parchment of it goes into **your** familiar inventory. This works even if you are offline at the time.
+* Any mob can be familiarised, bosses included (Wither, Ender Dragon, modded bosses). Only players and non-mob entities (armour stands, items and similar) can't be.
+* A creature that is bound but still alive reserves a slot. It shows as `...` in the inventory, so you can't overfill the inventory by binding many creatures before they die.
+
+### Familiar inventory (default key **G**)
+* Starts at **6 slots**. You get **+1 slot for every 3000 maximum mahou**, up to **15**. Slots you haven't unlocked yet are shown greyed out.
+* **Left-click a parchment** to open that familiar's control panel. A green dot means the familiar is on the field.
+* The **Movement** and **Attack Logic** buttons open sub-buttons that apply to **every familiar currently on the field**:
+  * Movement: `Call Back`, `Follow`, `Stay`, `Back`
+  * Attack Logic: `Neutral`, `Defensive`, `Aggressive`, `Back`
+
+### Control panel (one familiar)
+* **Summon / Dismiss**: brings the familiar out of its parchment at full health, or sends it back.
+* **Movement**
+  * `Call Back`: teleports the familiar to a safe spot next to you right away. This also works across dimensions and from unloaded chunks.
+  * `Follow`: the familiar walks to you along normal pathfinding, which avoids lava, fire and drops. If it falls more than 32 blocks behind, it teleports to a safe spot beside you.
+  * `Stay`: the familiar stays where it is. It still hits anything that comes within reach, and ranged mobs still shoot.
+  * `Back`
+* **Attack Logic**
+  * `Neutral` (**the default for new familiars**): attacks only what you signal. Look at an entity and press the **signal key (default V)**.
+  * Attack orders from the signal key are obeyed by **every** familiar on the field, whatever its attack logic (config `ordersOverrideAttackLogic`). Set that to false if you only want Neutral familiars to listen. Orders work on any creature up to 64 blocks away, including multi-part mobs such as the Ender Dragon. The order is handed to your familiars immediately. The message says how many are attacking, and lists any that can't: too far away, set to Stay with the target out of reach, or not Neutral.
+  * `Defensive`: attacks only entities that have attacked you (it remembers them for 60 seconds).
+  * `Aggressive`: attacks every **hostile** mob within 16 blocks, and anything that attacks you.
+  * `Back`
+* **Familiar Magic**
+  * `Experience`: you take remote control of the familiar. The camera moves into it, WASD/space/shift move it, the mouse aims and left-click attacks. Your body stays where it is. Press the **exit key (default B)** to return. **Flying familiars** (ghasts, blazes, phantoms, bees, parrots, allays, vexes, bats, and modded flyers that use standard flying movement) can be flown freely: W/A/S/D to move, **Space to rise, Shift to descend** (config `experienceFlySpeed`).
+  * `Back`
+* **Release**: deletes the parchment permanently to free the slot. You have to click it twice to confirm.
+* **Back to Familiars**: returns to the familiar inventory.
+
+### Mystic Code support
+* The Familiarise scroll can be slotted into a Mahou Tsukai **Mystic Code** like any other scroll (sneak + right-click the Mystic Code to open its slots).
+* Select the slot, then use and release the Mystic Code while looking at a creature (up to 24 blocks away) to familiarise it.
+* **Mystic Code - First Sorcery** never uses up the scroll. Each successful bind costs 1 durability instead.
+* A plain **Mystic Code** uses up one scroll per successful bind.
+* Nothing is spent when the bind fails, such as when nothing is targeted, the creature is already bound or your familiar inventory is full.
+
+### Familiar levels (1 to 15)
+* Every familiar starts at **level 1** and earns XP from its kills. A kill is worth half the victim's max health (a zombie gives 10 XP). Kills by its projectiles, explosions, fangs, sonic booms or dragon's breath count too, and so do kills while you control it in Experience.
+* Each level needs a bit more XP (20 XP for level 2, then +10 more per level), so level 15 takes about 120 zombie-sized kills. Change this with the `familiarXpMultiplier` config.
+* **Every level** gives:
+  * **More max HP**, reaching **+40 at level 15**. Levelling up also heals the familiar by the amount gained.
+  * **+5% damage on all of its attacks**, so +70% at level 15. That includes melee hits, arrows, fireballs, shulker bullets, evoker fangs, sonic booms, wither skulls, dragon's breath and creeper explosions.
+  * **+2% speed**, so +28% at level 15. That covers walking and flying speed, plus how fast you fly when riding or experiencing it.
+* The level and XP show in the familiar inventory tooltip and the control panel, and you get a message and sound when a familiar levels up. Killing yourself or your own familiars gives no XP.
+
+### How familiars fight
+* **Brain-based mobs** (Warden, piglins, hoglins, goats, frogs, axolotls, villagers, ...) have their vanilla brain behaviours removed while summoned, so they follow Follow/Stay and attack orders like every other familiar.
+* **Special attacks** (config `specialAttacks`):
+  * **Warden**: melees anything in reach. At 3 to 15 blocks it charges and fires its **sonic boom**, which ignores armour, has a 3 second cooldown and uses the vanilla animation and sounds. Its Darkness pulse no longer affects its owner, and it never digs back into the ground.
+  * **Creeper**: swells and **explodes** next to its target. By default it survives its own blast with a 4 second cooldown (config `creeperSurvivesExplosion`); if you turn that off, it dies and becomes a ghost. Whether the blast breaks blocks follows the `mobGriefing` game rule.
+  * **Ghast**: **large fireballs** from up to 40 blocks away. It keeps its distance and flies after its target.
+  * **Blaze**: bursts of **three small fireballs**.
+  * **Shulker**: **homing bullets** that cause levitation.
+  * **Evoker**: **fang lines** along the ground. It never summons vexes.
+  * **Skeletons, strays, witches, snow golems, drowned, pillagers, llamas** and other standard ranged mobs keep their normal ranged attack. Every familiar can also melee when close.
+  * **Pillagers and crossbow piglins** load and fire their crossbows. A pillager or piglin with no crossbow in hand fights in melee instead.
+* **Wither and Ender Dragon familiars** have their vanilla AI switched off while summoned and are driven by a dedicated boss controller instead:
+  * They follow you through the air, Stay where you leave them, hover near whatever they're fighting, and obey attack orders, attack logic and the V stand-down like any other familiar.
+  * **Wither**: all three heads track the familiar's target (no more random victims) and it fires wither skulls at that target only.
+  * **Ender Dragon**: bites anything near its head and shoots **dragon fireballs** that leave dragon's breath. It stays at least 6 blocks above the ground, because it destroys blocks it flies through (when `mobGriefing` is on). A summoned dragon that dies skips the death animation and its XP reward, so it can't be farmed.
+  * Both can be ridden and flown in Experience.
+* **Friendly fire is blocked**: nothing a familiar does (melee, explosions, fireballs, fangs, sonic booms) can damage its owner or the owner's other familiars, including the exploding creeper itself.
+* Familiars switch to melee against targets their normal attack can't hurt: endermen dodge projectiles, fire-immune mobs ignore blaze fireballs, witch potions heal undead and raiders, snowballs only hurt blazes, and evoker fangs never hit other illagers.
+* The attack signal (V) looks past your own familiars, so a big familiar such as an iron golem standing in front of you doesn't block the order.
+* When you **Experience** a familiar, left-click uses the same attacks, with the same ranges and cooldowns.
+
+### Your own boundaries spare your familiars
+* Your familiars ignore **your own** Mahou Tsukai boundaries. Drain Life doesn't hurt them, Displacement doesn't move them, Gravity doesn't pull them, Alarm doesn't go off for them, and they walk straight through your Tangible boundary's walls.
+* **Other players' boundaries still affect them normally.**
+* This works by adding your familiars to Mahou Tsukai's own "immune to this caster" check (the one that already spares you and your tamed pets). As a side effect, your other Mahou Tsukai spells that use that check also spare your familiars.
+* It's done with two small Mixins (`mahou_familiars.mixins.json`). If a future Mahou Tsukai update renames those parts, the Mixins switch themselves off instead of crashing.
+
+### Sun protection
+* Summoned zombies, zombie villagers, drowned, skeletons and strays that aren't already wearing a helmet get an **unbreakable leather cap**, so they don't burn in daylight. The cap never drops (config `sunCaps`).
+* **Phantom familiars** take no damage from the sun either. They still burn in lava and fire.
+
+### Riding flying familiars
+* **Right-click one of your own flying familiars with an empty hand** to ride it. This works for ghasts, blazes, phantoms, bees, parrots, allays, vexes, bats and modded flyers.
+* **W/A/S/D** fly in the direction you're looking, **Space** goes up, **Left Alt** goes down (rebindable), and **Shift** dismounts as usual.
+* While you're riding, the familiar's own AI is paused. It goes back to its Follow/Stay and attack logic as soon as you get off.
+
+### Calling familiars off
+* Press the **signal key (V) while looking at empty air**: every familiar drops what it was attacking and any active order is cleared.
+* They won't go back to those targets on their own (for up to 5 minutes), unless the target attacks you again or you order an attack on it.
+
+### Health, death, ghosts and revival
+* Dismissing a familiar **keeps its current HP**. It comes back with that HP the next time you summon it.
+* If a summoned familiar **dies**, its parchment is marked *Fallen* (red tint). Summoning it again brings out its **ghost**: a pale, translucent, floating copy that can't move, fight, be hurt or be targeted.
+* **Shift + right-click the ghost** (owner only) to revive it for **50 mahou**. The familiar returns to life on the spot at full HP.
+* In the familiar inventory:
+  * **Summon All** summons every resting familiar. Fallen ones appear as ghosts.
+  * **Desummon All** sends every familiar on the field back to its parchment.
+  * **Revive All (N Mahou)** revives every fallen familiar, whether its ghost is on the field or it is resting in its parchment. The button shows the total cost, and hovering over it shows your current mahou. If you can't afford them all, it revives as many as you can pay for.
+* Revive costs are taken through Mahou Tsukai's own mana code, so attuned gems count and your mahou bar updates. Reviving is free in creative mode.
+
+### Passive healing
+* Summoned familiars regain **1 HP every 2 seconds** once they've been **out of combat for 5 seconds** (no target and no recent damage). By default this only happens **in the Overworld**. The amount, interval and Overworld-only rule are all configurable.
+
+### Familiar glow
+Your own summoned familiars have a gold outline that shows through walls, so you can tell them apart from normal mobs. Only you see it.
+
+### Od flow
+Od is this addon's name for mana. All of Mahou Tsukai's own text says "Od" instead of "mana" too.
+
+**Turning it on.** Press **H** to switch Od flow on or off. While it's on, Od runs through your body and strengthens it. It costs nothing to keep running.
+
+**The Od Flow section.** Press **U**, or click the **Od** button beside your inventory, to open it. An **Inventory** button takes you back.
+* The section shows a body diagram with a slider for each part: Head, Torso, Arms and Legs.
+* Each slider moves on its own; the others stay where they are. A **Total** line shows the sum. You can leave some Od unused (under 100%), but a split **over 100% turns the total red and isn't saved**. Lower another part until it's 100% or less and it saves again.
+* Preset buttons: **Balanced** (25% in each part), or **Head**, **Torso**, **Arms** or **Legs**, which put 70% in that part and 10% in each of the others.
+* Hover over a part to see what it gives you now, and what it would give with 100% there.
+
+**How strong it is.**
+* **Arms, Legs and Torso** have exact values at **50,000 max mahou** for **25%** and for **100%** in the part (table below). Shares in between fall on a straight line, and below 25% fade towards vanilla.
+* **Head:** the table shows what 25% gives at 50,000 max mahou. Every further 25% adds the same again, up to 90% for resistances.
+* Everything grows steadily with max mahou from nothing at 0 up to the table values at 50,000, and stops there. Mining speed only starts rising above 1,000 max mahou.
+* When Od changes your max health (turning Od flow on or off, or moving Od into or out of the Torso), you keep the same **percentage** of health. For example, 30/60 becomes 10/20 and the other way round.
+* **Step height** is the exception. With 25% or more in Legs it reaches 1 block at 1,500 max mahou and 2 blocks at 2,000, and never goes higher.
+* The values are fixed in the code and can't be changed in the config.
+* Bonuses are written into your **base** attributes, so potions and gear still stack on top.
+* **Armour toughness is never changed by Od.** Only real armour adds it.
+* The buffs apply only while Od flow is on **and** your appearance isn't **No Leakage**.
+
+| Part | 25% in the part (50,000 max mahou) | 100% in the part (50,000 max mahou) |
+|---|---|---|
+| **Arms** | Attack damage 40, mining speed ×25, knockback 15, attack speed 4/s (vanilla; see note), pyramid crater 3×3 | Attack damage 50, mining speed ×40, knockback 30, attack speed 5/s, pyramid crater 5×5 |
+| **Legs** | Walk 5 blocks/s, jump 2 blocks, safe fall 25 blocks, fall damage ×0.7, swim ~4 blocks/s, step 2 blocks | Walk 6 blocks/s, jump 4 blocks, safe fall 45 blocks, fall damage ×0.5, swim ~8 blocks/s, step 2 blocks |
+| **Torso** | Max health 40 (×2), Od armour 74.11 | Max health 60 (×3), Od armour 74.64 |
+| **Head** | Poison/wither damage −80%, freezing −90%, 50% chance to resist ailments, −60% hunger, +1 HP/s (7+ food), +5 Od/s | Poison/wither −90%, freezing −90%, 90% ailment resistance, −90% hunger, +4 HP/s, +20 Od/s |
+
+Note: the 25% attack speed (2/s) is lower than vanilla's 4/s. Od never makes you weaker, so it stays at vanilla.
+
+**Bare-fist craters.** Breaking a block with an **empty hand**, while not sneaking, punches a **pyramid-shaped** dent into the surface. The base is a square at that block, and each layer further in the direction you're looking is one block narrower, ending in a point.
+* Its size follows your Arms share and max mahou: the base is 5×5 (5 blocks deep) at 100% Arms with 50,000 max mahou, and 3×3 at 25%.
+* The crater is carved over a few moments rather than all at once, to keep the game smooth.
+* It only takes blocks you could break bare-handed within about **1 second** at your current mining speed. Obsidian only goes once your Arms make you fast enough.
+* It skips unbreakable blocks, liquids and anything with contents (chests, furnaces...).
+* It respects claims and spawn protection.
+* Crater blocks don't drop items. Only the block you punched does.
+* A fully charged bare-fist hit on a **creature** makes the same pyramid crater, starting where the creature is.
+* Sneak, or hold any item, to mine normally.
+
+**Od armour.** The Torso's armour comes from an Od armour set. It can't be seen in or taken out of any inventory, can't break, and can't be removed.
+
+**No armour cap.** Vanilla caps armour at 30 points, and its damage maths stops improving past 20. Both limits are lifted for players.
+* Up to 20 armour points, damage reduction works exactly like vanilla.
+* Above 20 it keeps rising, with smaller gains as it climbs: 40 armour blocks about 89%, 74 about 94%. It never reaches 100%. Toughness (from real armour only) still helps against big hits, as in vanilla.
+* Normal armour stacks on top of Od armour.
+
+**Landing craters.** While Od flow is on, landing after a fall of 5 blocks or more leaves a bowl-shaped crater under you.
+* The further you fell, the bigger it is: about 3 blocks across after a 10-block fall, 19 after a 40-block fall, and 33 at most after 64 blocks or more.
+* It follows the same rules as fist craters: carved over a moment, skips containers, liquids and unbreakable blocks, respects claims, no drops.
+
+**Punch shockwaves.** From **5,000 max mahou**, a fully charged bare-fist hit on a creature (with Od flow on) sends out a shockwave.
+* It knocks everything around the target back, and deals 15% of your punch damage to everything except the target, which takes the normal hit.
+* Your familiars, your pets and players you can't hurt (no PvP) are spared.
+* It grows from 2 blocks at 5,000 max mahou to 10 blocks at 50,000.
+
+**Moving in the air.** While Od flow is on (Contained or Od Leak), you steer in the air just like on the ground. Hold W, A, S or D to walk or sprint that way at your normal ground speed, and let go to stop. Flying, gliding, swimming, climbing and riding work as normal.
+
+### Aura colour
+Click **Aura colour** in the Od Flow section to choose the colour of your Od. You can pick one of 16 swatches, or set any hue and brightness. Everyone sees it on your Od armour shell and your Od Leak film. The swirl texture is neutral grey, so the shell and the leak cone show exactly the colour you pick. Very dark colours look faint on them, because they glow by adding light.
+
+### Od appearance (hold Y)
+Hold **Y**, point at an option, and let go of Y (or click the option).
+* **No Leakage:** no Od shows outside your body. Other players' Od Leak can't detect you. Your Od flow buffs are switched off while you hide like this.
+* **Contained:** Od flows over your body. An Od armour shell in your aura colour covers every part holding at least 10% of your Od. Picking this switches Od flow on.
+* **Od Leak:** your Od keeps spreading outwards, about 20 blocks a second, up to 30 blocks per 1,000 max mahou (300 blocks at 10,000). Picking this switches Od flow on.
+  * Everyone can see it as a faint, see-through film in your aura colour. It spreads out from your feet across floors, up walls and over ceilings, covering the surfaces around you as it grows, with a brighter leading edge.
+  * A towering **cone** of your aura also spirals around you. Its round base sits at your feet (5 blocks across at 50,000 max mahou) and its tip points 45 blocks up into the sky, smaller with less max mahou. A half sphere of the same width dips into the ground below the base, so the aura still wraps around your feet when you jump. It rises over about a second and a half when the leak starts.
+  * Every creature inside it glows through walls, colour-coded:
+    * **purple:** a modded creature
+    * **green:** peaceful
+    * **white:** neutral
+    * **red:** attacks you on sight
+    * **blue:** a player
+  * Creatures too far away for your game to have loaded show as a coloured box instead.
+  * A line at the top of the screen shows the current range and how many creatures you sense.
+
+### Od Talisman
+Craft one (shapeless) from **paper + gold nugget + amethyst shard**.
+* **Right-click:** save your current Od split into it.
+* **Left-click:** load the saved split.
+* **Sneak + right-click:** rename it for free.
+
+The tooltip shows the saved percentages, and a talisman holding a saved split shimmers.
+
+### Performance
+Every new screen uses flat colour fills only, with no menu blur on 1.21.1, which also applies to the familiar screens. The Od armour is one extra model pass, like wearing a piece of armour. The Od Leak film is worked out 16×16×16 blocks at a time, only within about 56 blocks of your camera. Each piece is stored once on the graphics card, and a few pieces update per tick as the film spreads. At most two players' films are drawn at once. Far-off Od Leak markers are drawn in one small batch.
+
+### Mahou Tsukai balance caps
+* **Gandr** deals at most **100 damage**. With Mahou Tsukai's default settings (0.01 damage per max mahou) it stops growing at 10,000 max mahou.
+* **Caliburn** stops at **100 attack damage**.
+  * A Caliburn that's already stronger is brought down to 100 as soon as it's in your inventory.
+  * Clarent and Morgan grow the same way but aren't affected.
+
+### Keybinds
+All of them can be changed under *Options → Controls → Key Binds → Mahou Tsukai: Familiars*.
+
+| Action | Default |
+|---|---|
+| Open familiar inventory | G |
+| Signal attack (for Neutral familiars) | V |
+| Exit Experience | B |
+| Descend while riding a flying familiar | Left Alt |
+| Toggle Od flow | H |
+| Open the Od Flow section | U |
+| Od appearance wheel (hold) | Y |
+
+### Other behaviour
+* Familiars never target their owner or the owner's other familiars. Hostile mobs lose their normal targeting when summoned, so a summoned zombie won't hunt players.
+* By default, summoned familiars drop **no loot or XP** when they die, so you can't farm them by resummoning. If a summoned familiar dies, its parchment stays in your inventory and you can summon it again.
+* If you change dimension, familiars set to Follow come with you. Familiars set to Follow that were left behind in unloaded chunks catch up automatically.
+
+## Config (`serverconfig/mahou_familiars-server.toml`)
+`baseSlots` (6), `maxSlots` (15), `mahouPerSlot` (3000), `followTeleportDistance` (32), `summonsDropLoot` (false), `reviveMahouCost` (50), `passiveHealAmount` (1.0), `passiveHealIntervalTicks` (40), `passiveHealOverworldOnly` (true), `specialAttacks` (true), `creeperSurvivesExplosion` (true), `ordersOverrideAttackLogic` (true), `experienceFlySpeed` (0.45), `sunCaps` (true), `familiarXpMultiplier` (1.0).
+
+## Notes and limitations
+* The **Od** button only appears on the survival inventory. In creative, press **U** instead.
+* Text that Mahou Tsukai draws in code rather than through its language file can still say "mana".
+* **Mahou Tsukai hooks:** Mahou Tsukai doesn't publish an API, so the addon finds its code by name at runtime (`compat/MahouCompat.java`, `compat/ScrollRitual.java`, `client/CompendiumPatch.java`). These were checked against Mahou Tsukai **1.20.1 v1.34.74** and **1.21.1 v1.36.31**. If a future Mahou Tsukai update renames something, nothing crashes: the affected feature turns off and a warning is written to the log.
+* **Slot growth uses *maximum* mahou**, which is the amount that increases as you level up.
+* Mobs not listed above whose attacks aren't standard melee or ranged (guardian lasers, breezes, phantom swoops, the ravager's roar) fight with plain melee.
+* **Experience has no distance limit.** Your real player travels with the familiar **in Spectator mode** so the world keeps loading around it, while a copy of your body (with your skin) stays where you were standing. Spectator mode makes you truly invisible: other players aren't even sent your character, so no armour, held item or health-bar mod (such as Neat) can show you. You can't be hurt or targeted and don't pick up items or XP. Your previous game mode is restored when you return. A small crosshair is drawn so you can still aim. Hostile mobs near your body will go for it, and if anything hits the body you **snap back into it and take the damage**. Leaving Experience, the familiar dying, or being dismissed also returns you to the body. So does logging out or a server crash mid-Experience (you'll be put back on your next login). Familiars on Follow stay with your body while you're away. The area around the body is kept loaded, so they keep guarding it and the body stays vulnerable however far you go. Possessing a creeper, spider or enderman gives you their vanilla view shader.
