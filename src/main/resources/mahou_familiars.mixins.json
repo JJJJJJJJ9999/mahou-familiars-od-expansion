@@ -1,0 +1,21 @@
+{
+  "required": false,
+  "minVersion": "0.8",
+  "package": "com.mtfamiliars.mixin",
+  "compatibilityLevel": "JAVA_17",
+  "mixins": [
+    "ContractImmunityMixin",
+    "TangibleWhitelistMixin",
+    "MysticCodeSlotMixin",
+    "GandrDamageCapMixin",
+    "TangibleBoundaryTickMixin",
+    "GandrImpactMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 0
+  },
+  "client": [
+    "MinecraftGlowMixin",
+    "EntityTeamColorMixin"
+  ]
+}
