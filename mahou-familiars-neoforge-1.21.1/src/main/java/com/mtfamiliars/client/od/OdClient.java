@@ -26,7 +26,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
-/** Client state of Od flow: own settings, other players' auras, Mana Leak results, jump momentum. */
+/** Client state of Od flow: own settings, other players' auras, Od Leak results. */
 public final class OdClient {
     public static boolean flow;
     public static LeakMode mode = LeakMode.CONTAINED;
@@ -52,16 +52,13 @@ public final class OdClient {
     @Nullable
     private static OdStats stats;
 
-    // jump momentum
-    private static double groundSpeed;
-    private static double airSpeed = -1;
-    private static double groundSpeedCap = 0.3;
     private static int talismanCooldown;
 
     private OdClient() {}
 
     public static void init() {
         OdManager.clientStats = p -> p == Minecraft.getInstance().player ? stats : null;
+        OdClientSettings.load();
         OdTalismanItem.openRename = hand -> Minecraft.getInstance().setScreen(new TalismanRenameScreen(hand));
     }
 
@@ -109,14 +106,17 @@ public final class OdClient {
                     leakRadius = buf.readFloat();
                     int n = Math.min(buf.readVarInt(), OdProtocol.MAX_SCAN);
                     List<Marker> list = new ArrayList<>(n);
-                    Map<Integer, Integer> glow = new HashMap<>(n * 2);
                     for (int i = 0; i < n; i++) {
                         Marker m = new Marker(buf.readVarInt(), buf.readFloat(), buf.readFloat(), buf.readFloat(), buf.readFloat(), buf.readInt());
                         list.add(m);
-                        glow.put(m.id(), m.colour());
                     }
                     markers = list;
-                    ClientGlow.setLeak(glow);
+                    refreshGlow();
+                }
+                case OdProtocol.S_SPAWN_CIRCLE -> {
+                    net.minecraft.core.BlockPos pos = net.minecraft.core.BlockPos.of(buf.readLong());
+                    float rate = buf.readFloat();
+                    Minecraft.getInstance().setScreen(new com.mtfamiliars.client.screen.SpawnCircleScreen(pos, rate));
                 }
                 case OdProtocol.S_FAMILIAR_GLOW -> {
                     int n = Math.min(buf.readVarInt(), 256);
@@ -132,6 +132,11 @@ public final class OdClient {
         }
     }
 
+    /** Od Leak detections are drawn as screen boxes (LeakMarkers), not glowing outlines. */
+    private static void refreshGlow() {
+        ClientGlow.setLeak(java.util.Map.of());
+    }
+
     public static void reset() {
         flow = false;
         mode = LeakMode.CONTAINED;
@@ -140,7 +145,7 @@ public final class OdClient {
         VISUALS.clear();
         markers = List.of();
         leakRadius = 0;
-        airSpeed = -1;
+        LeakDetector.clear();
         colour = 0x8C40FF;
         LeakOverlay.clear();
         ClientGlow.clear();
@@ -216,37 +221,9 @@ public final class OdClient {
         if (talismanCooldown > 0) talismanCooldown--;
         LocalPlayer p = mc.player;
         if (p == null || mc.level == null) return;
-        jumpMomentum(p);
         LeakOverlay.tick(mc);
+        LeakDetector.tick(mc);
+        OdPerf.tick(mc, LeakOverlay.active() || LeakDetector.count() > 0);
         if (p.tickCount % 100 == 0) VISUALS.keySet().removeIf(id -> mc.level.getEntity(id) == null);
-    }
-
-    /** Called from the jump event for the local player. */
-    public static void onLocalJump() {
-        if (active() && groundSpeed > 0.02) airSpeed = Math.min(groundSpeed, groundSpeedCap);
-    }
-
-    /**
-     * While Od flow is on, a jump keeps the horizontal speed you had before jumping until you land, always heading
-     * the way you're looking.
-     */
-    private static void jumpMomentum(LocalPlayer p) {
-        boolean usable = active() && !p.getAbilities().flying && !p.isFallFlying() && !p.isInWater() && !p.isInLava()
-                && !p.isPassenger() && !p.onClimbable() && !ClientPossession.active() && !p.isSpectator();
-        if (!usable) {
-            airSpeed = -1;
-            return;
-        }
-        if (p.onGround()) {
-            groundSpeed = Math.hypot(p.getX() - p.xo, p.getZ() - p.zo);
-            // Never more than your normal sprinting speed, so landing and jumping again can't stack speed.
-            groundSpeedCap = p.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.MOVEMENT_SPEED) * 1.3 * 2.2;
-            airSpeed = -1;
-            return;
-        }
-        if (airSpeed <= 0) return;
-        double yaw = Math.toRadians(p.getYRot());
-        Vec3 v = p.getDeltaMovement();
-        p.setDeltaMovement(-Math.sin(yaw) * airSpeed, v.y, Math.cos(yaw) * airSpeed);
     }
 }

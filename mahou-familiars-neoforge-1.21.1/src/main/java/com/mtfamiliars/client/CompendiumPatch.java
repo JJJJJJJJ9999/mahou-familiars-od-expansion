@@ -9,7 +9,7 @@ import java.lang.reflect.Method;
 import java.util.*;
 
 /**
- * Adds a "Familiarise" spell page to the Mahou Tsukai Knowledge Compendium.
+ * Adds the "Familiarise" and "Spawn Boundary" spell pages to the Mahou Tsukai Knowledge Compendium.
  * <p>
  * The compendium ({@code stepsword.mahoutsukai.item.guide.GuidebookInstance}) builds its page list every time the
  * book is opened. When its first screen ({@code PageGui}) is about to open, we append a real Mahou Tsukai
@@ -30,6 +30,8 @@ public final class CompendiumPatch {
     private static Field needsCloth;
     private static Field powderedGold;
     private static Field powderedEye;
+    private static Field powderedEmerald;
+    private static Field powderedEnder;
     private static Constructor<?> spellPageCtor;
     private static Constructor<?> contentsPageCtor;
 
@@ -49,6 +51,8 @@ public final class CompendiumPatch {
             needsCloth = registrar.getField("needsCloth");
             powderedGold = registrar.getField("POWDERED_GOLD");
             powderedEye = registrar.getField("POWDERED_EYE");
+            powderedEmerald = registrar.getField("POWDERED_EMERALD");
+            powderedEnder = registrar.getField("POWDERED_ENDER");
             Class<?> list = Class.forName("stepsword.mahoutsukai.util.UnorderedList");
             spellPageCtor = Class.forName("stepsword.mahoutsukai.item.guide.SpellPage").getConstructor(String.class, list, String.class);
             contentsPageCtor = Class.forName("stepsword.mahoutsukai.item.guide.ContentsPage").getConstructor(ArrayList.class, int.class, int.class);
@@ -80,6 +84,11 @@ public final class CompendiumPatch {
 
             Object page = spellPageCtor.newInstance("mahou_familiars.book.familiarise.name", recipe, "mahou_familiars.book.familiarise.desc");
             pages.add(page);
+
+            // Spawn boundary: cloth optional (with it you get the scroll, without it the circle activates in place).
+            Object spawnRecipe = makeRecipe.invoke(null, powderedEmerald.get(null), powderedEnder.get(null), gold);
+            ((Map) needsCloth.get(null)).put(spawnRecipe, Boolean.FALSE);
+            pages.add(spellPageCtor.newInstance("mahou_familiars.book.spawn.name", spawnRecipe, "mahou_familiars.book.spawn.desc"));
 
             // Rebuild the table of contents so the new page is listed.
             ArrayList nonContents = new ArrayList(pages.subList(contents, pages.size()));

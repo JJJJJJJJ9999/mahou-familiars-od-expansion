@@ -10,13 +10,13 @@ import com.mojang.blaze3d.vertex.VertexBuffer;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.GameRenderer;
-import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.LevelChunkSection;
+import net.minecraft.world.level.chunk.PalettedContainer;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 
@@ -25,27 +25,46 @@ import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * Od Leak film: a translucent tint in the leaking player's aura colour that spreads out from their feet over every
- * block surface around them (floors, walls, ceilings), growing as the Od Leak expands.
+ * Od Leak film: a translucent tint in the leaking player's aura colour over every block surface around them (floors,
+ * walls, ceilings), growing as the Od Leak expands.
  *
- * <p>Kept cheap: surfaces are found per 16x16x16 section, only near the camera, and each section's film is baked
- * once into a GPU vertex buffer. A few sections are (re)built per tick, nearest first; drawing a frame is then just
- * one buffer draw per section. At most two leaking players are drawn at a time.</p>
+ * <p>Built to stay out of the way of the frame rate:</p>
+ * <ul>
+ *   <li>Surfaces are worked out per 16x16x16 section, only near the camera. The main thread just copies that
+ *       section's block data (and its six neighbours'); the film geometry is then built on a background thread.</li>
+ *   <li>Finished sections are uploaded to the GPU a few per frame and then drawn with one buffer draw each.</li>
+ *   <li>How many sections are rebuilt per tick, how many are uploaded per frame, the film's range and how many
+ *       players' films are shown all follow {@link OdPerf#quality()}, which drops when the film costs frame rate.</li>
+ * </ul>
  */
 public final class LeakOverlay {
-    /** Only sections within this distance of the camera get a film. */
-    private static final int RANGE = 56;
-    private static final int BUILDS_PER_TICK = 8;
-    private static final int MAX_LEAKS = 2;
+    private static final int RANGE_FULL = 56;
+    private static final int RANGE_MIN = 24;
+    private static final int BUILDS_FULL = 8;
+    private static final int UPLOADS_FULL = 6;
     /** How fast the film spreads (blocks per tick), matching the server's Od Leak growth. */
     private static final double GROWTH_PER_TICK = 1.0;
     private static final float ALPHA = 0.18f;
     private static final float EDGE_ALPHA = 0.38f;
-    private static final double EDGE = 3.0;
-    /** Width of the soft fade-in right at the film's front (blocks). */
-    private static final double RIM = 0.9;
+    private static final double EDGE = 2.5;
+
+    private static final ExecutorService WORKER = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "Mahou Familiars Od Leak film");
+        t.setDaemon(true);
+        t.setPriority(Thread.NORM_PRIORITY - 1);
+        return t;
+    });
+    private static final ConcurrentLinkedQueue<Built> DONE = new ConcurrentLinkedQueue<>();
+    private static final AtomicInteger STAMPS = new AtomicInteger();
+
+    /** A finished background build: 4 vertices per quad, each x, y, z, alpha (section-local coordinates). */
+    private record Built(int leakId, long key, int stamp, float[] verts, int quads) {}
 
     private static final class Section {
         final long key;
@@ -54,6 +73,8 @@ public final class LeakOverlay {
         double builtRadius = -1;
         double ox, oy, oz;
         long builtAt;
+        boolean pending;
+        int stamp;
 
         Section(long key) {
             this.key = key;
@@ -90,17 +111,30 @@ public final class LeakOverlay {
     public static void clear() {
         for (Leak l : LEAKS.values()) l.close();
         LEAKS.clear();
+        DONE.clear();
+    }
+
+    /** True while any Od Leak film is being shown (used to judge its frame-rate cost). */
+    public static boolean active() {
+        return !LEAKS.isEmpty();
     }
 
     // ------------------------------------------------------------------ per tick: decide what to (re)build
 
     public static void tick(Minecraft mc) {
+        if (!OdClientSettings.film) {
+            if (active()) clear();
+            return;
+        }
         if (mc.level == null || mc.player == null) {
             clear();
             return;
         }
         Vec3 cam = mc.gameRenderer.getMainCamera().getPosition();
         long now = mc.level.getGameTime();
+        double q = OdPerf.quality();
+        int range = (int) (RANGE_MIN + (RANGE_FULL - RANGE_MIN) * q);
+        int maxLeaks = q < 0.5 ? 1 : 2;
 
         // pick the leaking players whose film can reach the camera area, nearest first
         List<Map.Entry<Integer, OdClient.Visual>> wanted = new ArrayList<>();
@@ -108,11 +142,11 @@ public final class LeakOverlay {
             if (!e.getValue().leaking()) continue;
             Entity ent = mc.level.getEntity(e.getKey());
             if (ent == null) continue;
-            if (ent.position().distanceTo(cam) - e.getValue().leakRadius() > RANGE) continue;
+            if (ent.position().distanceTo(cam) - e.getValue().leakRadius() > range) continue;
             wanted.add(e);
         }
         wanted.sort((a, b) -> Double.compare(dist(mc, a.getKey(), cam), dist(mc, b.getKey(), cam)));
-        if (wanted.size() > MAX_LEAKS) wanted = wanted.subList(0, MAX_LEAKS);
+        if (wanted.size() > maxLeaks) wanted = wanted.subList(0, maxLeaks);
 
         // drop leaks that ended or are out of range
         Iterator<Map.Entry<Integer, Leak>> it = LEAKS.entrySet().iterator();
@@ -126,7 +160,7 @@ public final class LeakOverlay {
             }
         }
 
-        int budget = BUILDS_PER_TICK;
+        int budget = OdPerf.scaled(BUILDS_FULL, 1);
         for (Map.Entry<Integer, OdClient.Visual> w : wanted) {
             OdClient.Visual v = w.getValue();
             Entity ent = mc.level.getEntity(w.getKey());
@@ -139,8 +173,9 @@ public final class LeakOverlay {
             leak.oy = ent.getY() + 0.1;
             leak.oz = ent.getZ();
             leak.radius = Math.min(v.leakRadius(), Math.max(1.0, (now - v.leakStart()) * GROWTH_PER_TICK));
-            budget = update(mc.level, leak, cam, now, budget);
+            budget = update(mc.level, leak, cam, range, now, budget);
         }
+        uploadFinished();
     }
 
     private static double dist(Minecraft mc, int id, Vec3 cam) {
@@ -148,14 +183,14 @@ public final class LeakOverlay {
         return e == null ? Double.MAX_VALUE : e.position().distanceToSqr(cam);
     }
 
-    /** Works out which sections this leak covers near the camera and rebuilds the most urgent ones. */
-    private static int update(Level level, Leak leak, Vec3 cam, long now, int budget) {
-        int minSX = SectionPos.blockToSectionCoord(Math.max(cam.x - RANGE, leak.ox - leak.radius));
-        int maxSX = SectionPos.blockToSectionCoord(Math.min(cam.x + RANGE, leak.ox + leak.radius));
-        int minSY = SectionPos.blockToSectionCoord(Math.max(cam.y - RANGE, leak.oy - leak.radius));
-        int maxSY = SectionPos.blockToSectionCoord(Math.min(cam.y + RANGE, leak.oy + leak.radius));
-        int minSZ = SectionPos.blockToSectionCoord(Math.max(cam.z - RANGE, leak.oz - leak.radius));
-        int maxSZ = SectionPos.blockToSectionCoord(Math.min(cam.z + RANGE, leak.oz + leak.radius));
+    /** Works out which sections this leak covers near the camera and queues the most urgent ones. */
+    private static int update(Level level, Leak leak, Vec3 cam, int range, long now, int budget) {
+        int minSX = SectionPos.blockToSectionCoord(Math.max(cam.x - range, leak.ox - leak.radius));
+        int maxSX = SectionPos.blockToSectionCoord(Math.min(cam.x + range, leak.ox + leak.radius));
+        int minSY = SectionPos.blockToSectionCoord(Math.max(cam.y - range, leak.oy - leak.radius));
+        int maxSY = SectionPos.blockToSectionCoord(Math.min(cam.y + range, leak.oy + leak.radius));
+        int minSZ = SectionPos.blockToSectionCoord(Math.max(cam.z - range, leak.oz - leak.radius));
+        int maxSZ = SectionPos.blockToSectionCoord(Math.min(cam.z + range, leak.oz + leak.radius));
 
         Map<Long, Section> keep = new HashMap<>();
         List<Section> todo = new ArrayList<>();
@@ -165,16 +200,18 @@ public final class LeakOverlay {
                 if (sy < level.getMinSection() || sy >= level.getMaxSection()) continue;
                 for (int sz = minSZ; sz <= maxSZ; sz++) {
                     double near = boxDistance(leak, sx, sy, sz, false);
-                    if (near > r + RIM) continue; // film hasn't reached this section yet
+                    if (near > r) continue; // film hasn't reached this section yet
                     long key = SectionPos.asLong(sx, sy, sz);
                     Section s = leak.sections.remove(key);
                     if (s == null) s = new Section(key);
                     keep.put(key, s);
+                    if (s.pending) continue;
                     double far = boxDistance(leak, sx, sy, sz, true);
                     boolean moved = Math.abs(s.ox - leak.ox) + Math.abs(s.oy - leak.oy) + Math.abs(s.oz - leak.oz) > 3.0;
                     // the moving front of the film needs rebuilding while it grows through the section
-                    boolean front = s.builtRadius < far + RIM && r - s.builtRadius > 0.5;
-                    boolean stale = now - s.builtAt > 200; // pick up block changes now and then
+                    boolean front = s.builtRadius < far && r - s.builtRadius > 1.5;
+                    // pick up block changes now and then (staggered so they don't all rebuild together)
+                    boolean stale = now - s.builtAt > 300 + (Math.floorMod(key, 97));
                     if (s.builtRadius < 0 || moved || front || stale) todo.add(s);
                 }
             }
@@ -187,7 +224,7 @@ public final class LeakOverlay {
         todo.sort((a, b) -> Double.compare(sectionDist(leak, a.key), sectionDist(leak, b.key)));
         for (Section s : todo) {
             if (budget-- <= 0) break;
-            build(level, leak, s, now);
+            submit(level, leak, s, now);
         }
         return budget;
     }
@@ -216,116 +253,105 @@ public final class LeakOverlay {
         return Math.sqrt(dx * dx + dy * dy + dz * dz);
     }
 
-    // ------------------------------------------------------------------ building one section
+    // ------------------------------------------------------------------ building (copy on the main thread, mesh in the background)
 
-    private static final int[][] DIRS = {{0, 1, 0}, {0, -1, 0}, {1, 0, 0}, {-1, 0, 0}, {0, 0, 1}, {0, 0, -1}};
+    /** Neighbour offsets: centre, down, up, north, south, west, east. */
+    private static final int[][] SIDES = {{0, 0, 0}, {0, -1, 0}, {0, 1, 0}, {0, 0, -1}, {0, 0, 1}, {-1, 0, 0}, {1, 0, 0}};
 
-    /** 18x18x18 "is a full solid block" grid: the section plus a one block border, read straight from chunk data. */
-    private static boolean[] solidGrid(Level level, int bx, int by, int bz) {
-        boolean[] grid = new boolean[18 * 18 * 18];
-        BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
-        ChunkAccess chunk = null;
-        int chunkX = Integer.MIN_VALUE, chunkZ = Integer.MIN_VALUE;
-        for (int x = -1; x <= 16; x++) {
-            for (int z = -1; z <= 16; z++) {
-                int wx = bx + x, wz = bz + z;
-                if ((wx >> 4) != chunkX || (wz >> 4) != chunkZ) {
-                    chunkX = wx >> 4;
-                    chunkZ = wz >> 4;
-                    chunk = level.getChunk(chunkX, chunkZ);
-                }
-                for (int y = -1; y <= 16; y++) {
-                    int wy = by + y;
-                    if (wy < level.getMinBuildHeight() || wy >= level.getMaxBuildHeight()) continue;
-                    LevelChunkSection sec = chunk.getSection(chunk.getSectionIndex(wy));
-                    if (sec.hasOnlyAir()) continue;
-                    BlockState st = sec.getBlockState(wx & 15, wy & 15, wz & 15);
-                    if (st.isAir()) continue;
-                    pos.set(wx, wy, wz);
-                    grid[((x + 1) * 18 + (y + 1)) * 18 + (z + 1)] = st.isSolidRender(level, pos);
-                }
-            }
-        }
-        return grid;
-    }
-
-    private static void build(Level level, Leak leak, Section s, long now) {
+    @SuppressWarnings("unchecked")
+    private static void submit(Level level, Leak leak, Section s, long now) {
+        int sx = SectionPos.x(s.key), sy = SectionPos.y(s.key), sz = SectionPos.z(s.key);
         s.builtAt = now;
         s.builtRadius = leak.radius;
         s.ox = leak.ox;
         s.oy = leak.oy;
         s.oz = leak.oz;
-        int bx = SectionPos.sectionToBlockCoord(SectionPos.x(s.key));
-        int by = SectionPos.sectionToBlockCoord(SectionPos.y(s.key));
-        int bz = SectionPos.sectionToBlockCoord(SectionPos.z(s.key));
-        boolean[] grid = solidGrid(level, bx, by, bz);
-        double r = leak.radius;
 
-        // Collect exposed faces near the film, split into four half-block patches. Each corner gets its own
-        // transparency from its distance to the centre, so the front glides smoothly across blocks.
-        List<float[]> faces = new ArrayList<>();
+        PalettedContainer<BlockState>[] copies = new PalettedContainer[SIDES.length];
+        for (int i = 0; i < SIDES.length; i++) {
+            int nsy = sy + SIDES[i][1];
+            if (nsy < level.getMinSection() || nsy >= level.getMaxSection()) continue;
+            ChunkAccess chunk = level.getChunk(sx + SIDES[i][0], sz + SIDES[i][2]);
+            LevelChunkSection sec = chunk.getSection(chunk.getSectionIndexFromSectionY(nsy));
+            if (sec == null || sec.hasOnlyAir()) continue;
+            copies[i] = sec.getStates().copy(); // snapshot: safe to read on another thread
+        }
+        if (copies[0] == null) { // all air: nothing to cover
+            if (s.buffer != null) s.close();
+            return;
+        }
+        int stamp = STAMPS.incrementAndGet();
+        s.stamp = stamp;
+        s.pending = true;
+        int leakId = leak.entityId;
+        double ox = leak.ox, oy = leak.oy, oz = leak.oz, r = leak.radius;
+        int bx = SectionPos.sectionToBlockCoord(sx), by = SectionPos.sectionToBlockCoord(sy), bz = SectionPos.sectionToBlockCoord(sz);
+        try {
+            WORKER.execute(() -> {
+                float[] verts;
+                int quads;
+                try {
+                    float[][] out = new float[1][];
+                    quads = mesh(copies, bx, by, bz, ox, oy, oz, r, out);
+                    verts = out[0];
+                } catch (Throwable t) {
+                    verts = null;
+                    quads = 0;
+                }
+                DONE.add(new Built(leakId, s.key, stamp, verts, quads));
+            });
+        } catch (Throwable rejected) {
+            s.pending = false;
+        }
+    }
+
+    private static boolean solid(PalettedContainer<BlockState>[] c, int x, int y, int z) {
+        int i = 0;
+        if (y < 0) { i = 1; y += 16; }
+        else if (y > 15) { i = 2; y -= 16; }
+        else if (z < 0) { i = 3; z += 16; }
+        else if (z > 15) { i = 4; z -= 16; }
+        else if (x < 0) { i = 5; x += 16; }
+        else if (x > 15) { i = 6; x -= 16; }
+        PalettedContainer<BlockState> p = c[i];
+        return p != null && p.get(x, y, z).canOcclude();
+    }
+
+    private static final int[][] DIRS = {{0, 1, 0}, {0, -1, 0}, {1, 0, 0}, {-1, 0, 0}, {0, 0, 1}, {0, 0, -1}};
+
+    /** Background thread: exposed faces of solid blocks within the film's reach, as section-local quads. */
+    private static int mesh(PalettedContainer<BlockState>[] c, int bx, int by, int bz,
+                            double ox, double oy, double oz, double r, float[][] out) {
+        float[] v = new float[1024];
+        int n = 0;
+        int quads = 0;
         for (int x = 0; x < 16; x++) {
             for (int y = 0; y < 16; y++) {
                 for (int z = 0; z < 16; z++) {
-                    if (!grid[((x + 1) * 18 + (y + 1)) * 18 + (z + 1)]) continue;
+                    if (!solid(c, x, y, z)) continue;
                     for (int d = 0; d < 6; d++) {
                         int[] o = DIRS[d];
-                        if (grid[((x + 1 + o[0]) * 18 + (y + 1 + o[1])) * 18 + (z + 1 + o[2])]) continue;
+                        if (solid(c, x + o[0], y + o[1], z + o[2])) continue;
                         double fx = bx + x + 0.5 + o[0] * 0.5;
                         double fy = by + y + 0.5 + o[1] * 0.5;
                         double fz = bz + z + 0.5 + o[2] * 0.5;
-                        double dist = Math.sqrt((fx - leak.ox) * (fx - leak.ox) + (fy - leak.oy) * (fy - leak.oy) + (fz - leak.oz) * (fz - leak.oz));
-                        if (dist > r + 0.75) continue;
-                        addPatches(faces, corners(x, y, z, d), bx, by, bz, leak, r);
+                        double dist = Math.sqrt((fx - ox) * (fx - ox) + (fy - oy) * (fy - oy) + (fz - oz) * (fz - oz));
+                        if (dist > r) continue;
+                        float a = dist > r - EDGE ? EDGE_ALPHA : ALPHA;
+                        if (n + 16 > v.length) v = java.util.Arrays.copyOf(v, v.length * 2);
+                        for (float[] p : corners(x, y, z, d)) {
+                            v[n++] = p[0];
+                            v[n++] = p[1];
+                            v[n++] = p[2];
+                            v[n++] = a;
+                        }
+                        quads++;
                     }
                 }
             }
         }
-        if (s.buffer != null) s.buffer.close();
-        s.buffer = null;
-        s.quads = faces.size();
-        if (faces.isEmpty()) return;
-        s.buffer = upload(faces, leak.colour);
-    }
-
-    /**
-     * Film transparency at a point {@code d} blocks from the centre when the film has reached {@code r}: fully clear
-     * at the front, a bright rim just behind it, then the normal tint further in.
-     */
-    private static float alphaAt(double d, double r) {
-        double x = r - d;
-        if (x <= 0) return 0f;
-        if (x < RIM) return (float) (EDGE_ALPHA * (x / RIM));
-        if (x < EDGE) return (float) (EDGE_ALPHA + (ALPHA - EDGE_ALPHA) * ((x - RIM) / (EDGE - RIM)));
-        return ALPHA;
-    }
-
-    /** Splits a face into 2x2 patches (half a block each) with a transparency per corner. */
-    private static void addPatches(List<float[]> out, float[][] c, int bx, int by, int bz, Leak leak, double r) {
-        float[] m01 = mid(c[0], c[1]), m12 = mid(c[1], c[2]), m23 = mid(c[2], c[3]), m30 = mid(c[3], c[0]);
-        float[] ctr = mid(m01, m23);
-        float[][][] patches = {
-                {c[0], m01, ctr, m30}, {m01, c[1], m12, ctr}, {ctr, m12, c[2], m23}, {m30, ctr, m23, c[3]}
-        };
-        for (float[][] q : patches) {
-            float[] patch = new float[16];
-            boolean visible = false;
-            for (int k = 0; k < 4; k++) {
-                float[] v = q[k];
-                double dx = bx + v[0] - leak.ox, dy = by + v[1] - leak.oy, dz = bz + v[2] - leak.oz;
-                float a = alphaAt(Math.sqrt(dx * dx + dy * dy + dz * dz), r);
-                patch[k * 4] = v[0];
-                patch[k * 4 + 1] = v[1];
-                patch[k * 4 + 2] = v[2];
-                patch[k * 4 + 3] = a;
-                if (a > 0.004f) visible = true;
-            }
-            if (visible) out.add(patch);
-        }
-    }
-
-    private static float[] mid(float[] a, float[] b) {
-        return new float[]{(a[0] + b[0]) * 0.5f, (a[1] + b[1]) * 0.5f, (a[2] + b[2]) * 0.5f};
+        out[0] = v;
+        return quads;
     }
 
     /** Corners of each face, slightly lifted off the block so the film doesn't flicker into it. */
@@ -341,14 +367,31 @@ public final class LeakOverlay {
         };
     }
 
-    private static VertexBuffer upload(List<float[]> faces, int colour) {
+    /** Main thread: upload a few finished sections (more when frame rate allows). */
+    private static void uploadFinished() {
+        int budget = OdPerf.scaled(UPLOADS_FULL, 1);
+        Built b;
+        while (budget > 0 && (b = DONE.poll()) != null) {
+            Leak leak = LEAKS.get(b.leakId());
+            Section s = leak == null ? null : leak.sections.get(b.key());
+            if (s == null || s.stamp != b.stamp()) continue; // outdated
+            s.pending = false;
+            if (s.buffer != null) s.buffer.close();
+            s.buffer = null;
+            s.quads = b.quads();
+            if (b.quads() > 0 && b.verts() != null) {
+                s.buffer = upload(b.verts(), b.quads(), leak.colour);
+                budget--;
+            }
+        }
+    }
+
+    private static VertexBuffer upload(float[] v, int quads, int colour) {
         int r = (colour >> 16) & 255, g = (colour >> 8) & 255, b = colour & 255;
-        try (ByteBufferBuilder bytes = new ByteBufferBuilder(faces.size() * 4 * DefaultVertexFormat.POSITION_COLOR.getVertexSize())) {
+        try (ByteBufferBuilder bytes = new ByteBufferBuilder(quads * 4 * DefaultVertexFormat.POSITION_COLOR.getVertexSize())) {
             BufferBuilder bb = new BufferBuilder(bytes, VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
-            for (float[] f : faces) {
-                for (int k = 0; k < 4; k++) {
-                    bb.addVertex(f[k * 4], f[k * 4 + 1], f[k * 4 + 2]).setColor(r, g, b, (int) (f[k * 4 + 3] * 255));
-                }
+            for (int i = 0, n = quads * 16; i < n; i += 4) {
+                bb.addVertex(v[i], v[i + 1], v[i + 2]).setColor(r, g, b, (int) (v[i + 3] * 255));
             }
             VertexBuffer vb = new VertexBuffer(VertexBuffer.Usage.STATIC);
             vb.bind();
@@ -361,17 +404,25 @@ public final class LeakOverlay {
     // ------------------------------------------------------------------ drawing
 
     public static void render(RenderLevelStageEvent event) {
+        if (!OdClientSettings.film) return;
         if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_TRANSLUCENT_BLOCKS || LEAKS.isEmpty()) return;
         Minecraft mc = Minecraft.getInstance();
         if (mc.level == null) return;
+        uploadFinished();
         Vec3 cam = event.getCamera().getPosition();
         Matrix4f view = event.getModelViewMatrix();
         Matrix4f proj = event.getProjectionMatrix();
         ShaderInstance shader = GameRenderer.getPositionColorShader();
+        net.minecraft.client.renderer.culling.Frustum frustum = event.getFrustum();
         if (shader == null) return;
 
         RenderSystem.enableBlend();
         RenderSystem.defaultBlendFunc();
+        // Depth-tested: the film only coats surfaces you can actually see. (Vanilla leaves the depth test switched
+        // off after drawing translucent blocks, which let the film show through floors and walls: whole cave
+        // systems lit up underneath you.)
+        RenderSystem.enableDepthTest();
+        RenderSystem.depthFunc(org.lwjgl.opengl.GL11.GL_LEQUAL);
         RenderSystem.depthMask(false);
         RenderSystem.disableCull();
         RenderSystem.enablePolygonOffset();
@@ -386,6 +437,8 @@ public final class LeakOverlay {
                 int bx = SectionPos.sectionToBlockCoord(SectionPos.x(s.key));
                 int by = SectionPos.sectionToBlockCoord(SectionPos.y(s.key));
                 int bz = SectionPos.sectionToBlockCoord(SectionPos.z(s.key));
+                // Off-screen sections cost a draw call for nothing.
+                if (frustum != null && !frustum.isVisible(new net.minecraft.world.phys.AABB(bx, by, bz, bx + 16, by + 16, bz + 16))) continue;
                 mv.set(view).translate((float) (bx - cam.x), (float) (by - cam.y), (float) (bz - cam.z));
                 s.buffer.bind();
                 s.buffer.drawWithShader(mv, proj, shader);
@@ -397,6 +450,7 @@ public final class LeakOverlay {
         RenderSystem.disablePolygonOffset();
         RenderSystem.enableCull();
         RenderSystem.depthMask(true);
+        RenderSystem.disableDepthTest();
         RenderSystem.disableBlend();
     }
 }

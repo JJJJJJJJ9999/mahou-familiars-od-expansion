@@ -22,5 +22,9 @@ public final class ModItems {
     public static final DeferredItem<Item> OD_TALISMAN = ITEMS.register("od_talisman",
             () -> new com.mtfamiliars.item.OdTalismanItem(new Item.Properties().stacksTo(1).rarity(Rarity.UNCOMMON)));
 
+    /** Boundary scroll: right-click the top of a block to draw an active Spawn circle there. */
+    public static final DeferredItem<Item> SPAWN_SCROLL = ITEMS.register("spawn_scroll",
+            () -> new com.mtfamiliars.item.SpawnScrollItem(new Item.Properties().stacksTo(16).rarity(Rarity.UNCOMMON)));
+
     private ModItems() {}
 }

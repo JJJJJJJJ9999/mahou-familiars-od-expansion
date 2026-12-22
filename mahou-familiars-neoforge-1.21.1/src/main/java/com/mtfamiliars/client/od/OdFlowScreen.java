@@ -21,12 +21,12 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * The Od Flow section: a body diagram with one slider per body part. Dragging one slider moves the others so the
- * total always stays at 100%. Open with U or the "Od" button in the inventory.
+ * The Od Flow section: a body diagram with one slider per body part. Each slider moves on its own; the split is
+ * only saved while the total is 100% or less. Open with U or the "Od" button in the inventory.
  */
 public class OdFlowScreen extends Screen {
     private static final int W = 330;
-    private static final int H = 214;
+    private static final int H = 238;
     private static final int GOLD = 0xFFC9A44C;
     private static final int TEXT = 0xFFE9DDF7;
     private static final int MUTED = 0xFF9C8DB0;
@@ -43,6 +43,9 @@ public class OdFlowScreen extends Screen {
     private final Map<OdPart, int[]> bodyBoxes = new EnumMap<>(OdPart.class);
     private Button flowButton;
     private Button modeButton;
+    private Button filmButton;
+    private net.minecraft.client.gui.components.EditBox limitBox;
+    private int limitLabelW;
 
     public OdFlowScreen() {
         super(Component.translatable("gui.mahou_familiars.od_flow"));
@@ -77,6 +80,27 @@ public class OdFlowScreen extends Screen {
                 .bounds(left + 14 + invW, top + H - 28, flowW, 20).build());
         modeButton = addRenderableWidget(Button.builder(modeLabel(), b -> cycleMode())
                 .bounds(left + 18 + invW + flowW, top + H - 28, modeW, 20).build());
+        // Od Leak display options (your own game only)
+        int ry = top + H - 76;
+        Component limitLabel = Component.translatable("gui.mahou_familiars.esp_limit");
+        limitLabelW = font.width(limitLabel) + 6;
+        limitBox = new net.minecraft.client.gui.components.EditBox(font, left + 10 + limitLabelW, ry, 44, 20, limitLabel);
+        limitBox.setMaxLength(4);
+        limitBox.setFilter(v -> v.isEmpty() || v.chars().allMatch(Character::isDigit));
+        limitBox.setHint(Component.translatable("gui.mahou_familiars.esp_all").withStyle(ChatFormatting.GRAY));
+        limitBox.setValue(OdClientSettings.espCap > 0 ? Integer.toString(OdClientSettings.espCap) : "");
+        limitBox.setResponder(v -> {
+            OdClientSettings.espCap = v.isEmpty() ? 0 : Math.max(0, Integer.parseInt(v));
+            OdClientSettings.save();
+        });
+        addRenderableWidget(limitBox);
+        addRenderableWidget(Button.builder(Component.translatable("gui.mahou_familiars.esp_all"), b -> limitBox.setValue(""))
+                .bounds(left + 14 + limitLabelW + 44, ry, 36, 20).build());
+        filmButton = addRenderableWidget(Button.builder(filmLabel(), b -> {
+            OdClientSettings.film = !OdClientSettings.film;
+            OdClientSettings.save();
+            b.setMessage(filmLabel());
+        }).bounds(left + W - 10 - 110, ry, 110, 20).build());
         addRenderableWidget(Button.builder(Component.translatable("gui.mahou_familiars.aura_colour"),
                 b -> Minecraft.getInstance().setScreen(new OdColourScreen(this))).bounds(left + 10, top + 144, 96, 14).build());
         layoutBody();
@@ -93,6 +117,10 @@ public class OdFlowScreen extends Screen {
 
     private Component flowLabel() {
         return Component.translatable(OdClient.flow ? "gui.mahou_familiars.od_flow_on" : "gui.mahou_familiars.od_flow_off");
+    }
+
+    private static Component filmLabel() {
+        return Component.translatable(OdClientSettings.film ? "gui.mahou_familiars.film_on" : "gui.mahou_familiars.film_off");
     }
 
     private Component modeLabel() {
@@ -120,8 +148,7 @@ public class OdFlowScreen extends Screen {
     }
 
     private void onSliderMoved(OdPart part, int value) {
-        local = local.with(part, value);
-        syncSliders();
+        local = local.with(part, value); // only this part changes
     }
 
     private void syncSliders() {
@@ -133,13 +160,14 @@ public class OdFlowScreen extends Screen {
         super.tick();
         boolean mouseDown = Minecraft.getInstance().mouseHandler.isLeftPressed();
         // Send the new split once the slider is let go (no packet spam while dragging).
-        if (!local.equals(lastSent) && !mouseDown) {
+        // A split over 100% is never sent / saved.
+        if (!local.equals(lastSent) && !mouseDown && local.valid()) {
             lastSent = local;
             OdClient.sendAllocation(local);
         }
         if (seenVersion != OdClient.version) {
             seenVersion = OdClient.version;
-            if (local.equals(lastSent) && !mouseDown) {
+            if (local.equals(lastSent) && !mouseDown && local.valid()) {
                 local = OdClient.alloc;
                 lastSent = local;
                 syncSliders();
@@ -174,6 +202,8 @@ public class OdFlowScreen extends Screen {
         Component state = flowLabel();
         g.drawString(font, state, left + W - 8 - font.width(state), top + 6, OdClient.flow ? 0xFFD49BFF : MUTED, false);
 
+        g.drawString(font, Component.translatable("gui.mahou_familiars.esp_limit"), left + 10, top + H - 70, MUTED, false);
+
         // current aura colour swatch, next to its button
         g.fill(left + 109, top + 144, left + 125, top + 158, GOLD);
         g.fill(left + 110, top + 145, left + 124, top + 157, 0xFF000000 | OdClient.colour);
@@ -202,6 +232,11 @@ public class OdFlowScreen extends Screen {
             String pct = local.get(part) + "%";
             g.drawString(font, pct, left + W - 10 - font.width(pct), y, 0xFFD49BFF, false);
         }
+
+        // running total: red and unsaved above 100%
+        int total = local.total();
+        Component tot = Component.translatable(total > 100 ? "gui.mahou_familiars.od_total_over" : "gui.mahou_familiars.od_total", total);
+        g.drawString(font, tot, left + ROW_X, top + ROW_Y + 4 * ROW_H, total > 100 ? 0xFFFF5555 : MUTED, false);
 
         // how much of the 20,000 max mahou cap is unlocked
         double power = new OdStats(OdClient.maxMahou, local).progress() * 100.0;
@@ -282,7 +317,6 @@ public class OdFlowScreen extends Screen {
             case TORSO -> {
                 line(lines, "max_health", now.maxHealth(), full.maxHealth(), "");
                 line(lines, "armor", now.armor(), full.armor(), "");
-                line(lines, "toughness", now.toughness(), full.toughness(), "");
             }
             case HEAD -> {
                 line(lines, "poison_resist", now.poisonResist() * 100, full.poisonResist() * 100, "%");
@@ -305,7 +339,7 @@ public class OdFlowScreen extends Screen {
 
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
-        if (Keybinds.OD_SCREEN.matches(keyCode, scanCode)) {
+        if (Keybinds.OD_SCREEN.matches(keyCode, scanCode) && (limitBox == null || !limitBox.isFocused())) {
             onClose();
             return true;
         }
@@ -315,7 +349,7 @@ public class OdFlowScreen extends Screen {
     @Override
     public void removed() {
         // Don't lose a change made right before closing.
-        if (!local.equals(lastSent)) OdClient.sendAllocation(local);
+        if (!local.equals(lastSent) && local.valid()) OdClient.sendAllocation(local);
         super.removed();
     }
 

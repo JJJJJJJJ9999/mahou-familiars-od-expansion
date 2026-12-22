@@ -16,14 +16,14 @@ import org.joml.Matrix4fStack;
 import java.util.Map;
 
 /**
- * While a player uses Od Leak, a towering cone of their aura spirals around them: the round base (10 blocks across at
+ * While a player uses Od Leak, a towering cone of their aura spirals around them: the round base (5 blocks across at
  * 20,000 max mahou) at their feet, the tip 45 blocks up in the sky. Under the base a half sphere of the same width
  * dips into the ground, so the aura doesn't cut off flat when they jump. Two nested shells of the swirling energy
  * texture twist upward in opposite directions. A few hundred small quads per leaking player.
  */
 public final class OdColumn {
-    private static final ResourceLocation SWIRL = ResourceLocation.withDefaultNamespace("textures/entity/creeper/creeper_armor.png");
-    public static final float MAX_WIDTH = 10.0f;
+    private static final ResourceLocation SWIRL = ResourceLocation.fromNamespaceAndPath("mahou_familiars", "textures/entity/od_swirl.png");
+    public static final float MAX_WIDTH = 5.0f;
     public static final float MAX_HEIGHT = 45.0f;
     private static final int FULL_BRIGHT = 0xF000F0;
     private static final double VIEW_DISTANCE = 192.0;
@@ -46,6 +46,10 @@ public final class OdColumn {
         mv.identity();
         mv.mul(event.getModelViewMatrix());
         RenderSystem.applyModelViewMatrix();
+        boolean light = OdPerf.quality() < 0.5;
+        SEGMENTS = light ? 12 : SEGMENTS_FULL;
+        RINGS = light ? 7 : RINGS_FULL;
+        DOME_RINGS = light ? 3 : DOME_RINGS_FULL;
         MultiBufferSource.BufferSource buffers = mc.renderBuffers().bufferSource();
         Matrix4f m = new Matrix4f();
         RenderType outer = RenderType.energySwirl(SWIRL, (time * 0.004f) % 1f, (time * -0.012f) % 1f);
@@ -56,7 +60,7 @@ public final class OdColumn {
             Entity ent = mc.level.getEntity(e.getKey());
             if (ent == null || ent.position().distanceTo(cam) > VIEW_DISTANCE) continue;
             float grow = Math.min(1f, (now - v.leakStart() + event.getPartialTick().getGameTimeDeltaPartialTick(false)) / 30f); // rises over 1.5 s
-            float w = Math.max(2.5f, MAX_WIDTH * v.power()) * (0.4f + 0.6f * grow);
+            float w = Math.max(1.5f, MAX_WIDTH * v.power()) * (0.4f + 0.6f * grow);
             float h = Math.max(6f, MAX_HEIGHT * v.power()) * grow;
             Vec3 p = ent.getPosition(event.getPartialTick().getGameTimeDeltaPartialTick(false));
             float x = (float) (p.x - cam.x), y = (float) (p.y - cam.y), z = (float) (p.z - cam.z);
@@ -73,9 +77,13 @@ public final class OdColumn {
         RenderSystem.applyModelViewMatrix();
     }
 
-    private static final int SEGMENTS = 24;
-    private static final int RINGS = 14;
-    private static final int DOME_RINGS = 6;
+    private static final int SEGMENTS_FULL = 24;
+    private static final int RINGS_FULL = 14;
+    private static final int DOME_RINGS_FULL = 6;
+    // lighter cone when frame rate suffers
+    private static int SEGMENTS = SEGMENTS_FULL;
+    private static int RINGS = RINGS_FULL;
+    private static int DOME_RINGS = DOME_RINGS_FULL;
 
     /**
      * A cone (base radius {@code rad} at the feet, tip {@code h} above) whose texture twists around it as it rises,

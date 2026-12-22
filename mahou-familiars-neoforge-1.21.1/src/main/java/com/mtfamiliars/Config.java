@@ -19,6 +19,9 @@ public final class Config {
     public static final ModConfigSpec.BooleanValue ORDERS_OVERRIDE_ATTACK_LOGIC;
     public static final ModConfigSpec.DoubleValue EXPERIENCE_FLY_SPEED;
     public static final ModConfigSpec.BooleanValue SUN_CAPS;
+    public static final ModConfigSpec.BooleanValue MODDED_NATIVE_AI;
+    public static final ModConfigSpec.BooleanValue GANDR_CRATERS;
+    public static final ModConfigSpec.IntValue SPAWN_CIRCLE_MOB_CAP;
     public static final ModConfigSpec.DoubleValue FAMILIAR_XP_MULTIPLIER;
 
     static {
@@ -55,6 +58,16 @@ public final class Config {
         SUN_CAPS = b.comment("Summoned zombies, drowned, skeletons and strays without a helmet get an unbreakable leather cap",
                         "so they don't burn in daylight. The cap never drops.")
                 .define("sunCaps", true);
+        MODDED_NATIVE_AI = b.comment("Familiars from other mods keep their own attacks (spells, special abilities, projectiles...):",
+                        "the familiar system only tells them whom to fight. Turn off to give them the familiar's built-in",
+                        "melee / ranged attacks instead (try this if a particular modded mob misbehaves as a familiar).")
+                .define("moddedFamiliarsUseOwnAI", true);
+        GANDR_CRATERS = b.comment("Mahou Tsukai's Gandr blasts a pyramid crater where it hits: 1 block at low max mahou, up to 10x10 at",
+                        "10,000 max mahou. Containers, mahoujin circles, boundary blocks, obsidian and bedrock are spared; claims are respected.")
+                .define("gandrCraters", true);
+        SPAWN_CIRCLE_MOB_CAP = b.comment("Spawn circles stop spawning while their 3x3 chunk area already holds this many creatures in total",
+                        "(keeps a fast circle from filling the area until the server lags).")
+                .defineInRange("spawnCircleMobCap", 40, 1, 500);
         FAMILIAR_XP_MULTIPLIER = b.comment("Multiplier for the XP familiars earn per kill (a kill is worth half the victim's max health).",
                         "Familiars level from 1 to 15; level 15 gives +40 max HP, +70% damage and +28% speed.")
                 .defineInRange("familiarXpMultiplier", 1.0, 0.0, 100.0);

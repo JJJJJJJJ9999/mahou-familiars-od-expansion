@@ -1,17 +1,21 @@
 package com.mtfamiliars.od;
 
 /**
- * Every Od flow bonus. The CAP_ values are what <b>25%</b> of your Od in a body part gives at 20,000 max mahou.
- * Each further 25% adds the same boost again, so 100% gives 4x the boost over vanilla. Hardcoded, not configurable.
+ * Every Od flow bonus, all hardcoded (not configurable).
  * <ul>
- *   <li>The boost grows linearly with max mahou from vanilla (0) to full strength (20,000) and stops there.
- *       Step height is the exception and is fully unlocked at 2,000 max mahou.</li>
- *   <li>Percentage resistances are limited to 90% and fall damage can't go below 0.</li>
+ *   <li>Arms, Legs and Torso: exact values at 50,000 max mahou for 25% (V25_) and 100% (V100_) in the part.</li>
+ *   <li>Head: the CAP_ values are what 25% gives at 50,000 max mahou; each further 25% adds the same again.</li>
+ *   <li>Everything grows linearly with max mahou from vanilla (0) to full strength (50,000) and stops there.
+ *       Step height has its own schedule (2 blocks from 2,000 max mahou).</li>
+ *   <li>Percentage resistances are limited to 90%.</li>
  * </ul>
  * Attribute values are the player's new <b>base</b> value; vanilla's default is the starting point.
  */
 public final class OdStats {
-    public static final int CAP_MAHOU = 20_000;
+    /** Max mahou where every Od bonus reaches its full value. */
+    public static final int CAP_MAHOU = 50_000;
+    /** Mining speed only starts rising above this max mahou. */
+    public static final int MINING_START_MAHOU = 1_000;
     public static final int STEP_CAP_MAHOU = 2_000;
 
     // ---- vanilla player defaults
@@ -29,42 +33,40 @@ public final class OdStats {
     public static final double DEF_ARMOR = 0.0;
     public static final double DEF_TOUGHNESS = 0.0;
 
-    // ---- hardcoded values at 25% in the part and 20,000 max mahou (100% gives 4x the boost)
+    // ---- Arms, Legs and Torso: hardcoded values at 50,000 max mahou with 25% (V25_) and 100% (V100_) in the part.
+    // In between they're interpolated in a straight line; below 25% they fade to vanilla at 0%.
     // Arms
-    public static final double CAP_ATTACK_DAMAGE = 50.0;
-    public static final double CAP_BREAK_SPEED = 150.0;    // mining speed multiplier
-    public static final double CAP_KNOCKBACK = 50.0;
-    public static final double CAP_ATTACK_SPEED = 10.0;    // attacks per second
+    public static final double V25_ATTACK_DAMAGE = 40.0, V100_ATTACK_DAMAGE = 50.0;
+    public static final double V25_BREAK_SPEED = 25.0, V100_BREAK_SPEED = 40.0;     // mining speed multiplier
+    public static final double V25_CRATER = 3.0, V100_CRATER = 5.0;               // pyramid crater base width
+    public static final double V25_KNOCKBACK = 15.0, V100_KNOCKBACK = 30.0;
+    public static final double V25_ATTACK_SPEED = 2.0, V100_ATTACK_SPEED = 5.0;     // never below vanilla's 4
     // Legs
-    public static final double CAP_JUMP_HEIGHT = 10.0;     // blocks
-    public static final double CAP_SAFE_FALL = 100.0;      // blocks
-    public static final double CAP_FALL_MULT = 0.1;
-    // walking / swimming are defined by their 100% values instead
-    public static final double FULL_MOVE_SPEED = 17.0 / 43.17; // 17 blocks/s walking at 100%
-    public static final double FULL_SWIM_SPEED = 17.0 / 2.2; // ~17 blocks/s swimming at 100%
-    public static final double CAP_STEP = 2.0;             // blocks
-    // Torso
-    // torso is defined by its 100% values
-    public static final double FULL_MAX_HEALTH = 60.0;
-    public static final double FULL_ARMOR = 60.0;
-    public static final double FULL_TOUGHNESS = 48.0;
+    public static final double V25_JUMP_HEIGHT = 2.0, V100_JUMP_HEIGHT = 4.0;       // blocks
+    public static final double V25_SAFE_FALL = 25.0, V100_SAFE_FALL = 45.0;         // blocks
+    public static final double V25_FALL_MULT = 0.7, V100_FALL_MULT = 0.5;
+    public static final double V25_MOVE_SPEED = 5.0 / 43.17, V100_MOVE_SPEED = 6.0 / 43.17; // walking blocks/s; never below vanilla
+    public static final double V25_SWIM_SPEED = 4.0 / 2.2, V100_SWIM_SPEED = 8.0 / 2.2;     // ~blocks/s swimming
+    /** Step height never goes above this. */
+    public static final double MAX_STEP = 2.0;
+    // Torso (armour toughness is never changed by Od; only real armour adds it)
+    public static final double V25_MAX_HEALTH = 40.0, V100_MAX_HEALTH = 60.0;        // 2x at 25%, 3x at 100%
+    public static final double V25_ARMOR = 74.11, V100_ARMOR = 74.64;
     // Head
     public static final double CAP_POISON_RESIST = 0.80;   // less poison / wither damage
     public static final double CAP_FROST_RESIST = 0.90;    // less freezing damage
     public static final double CAP_AILMENT_RESIST = 0.50;  // chance to shrug off a harmful effect
     public static final double CAP_HUNGER_REDUCTION = 0.60; // less hunger used (sprinting, getting hurt...)
     public static final double CAP_HEALTH_REGEN = 1.0;     // extra HP per second (needs 7+ food)
-    public static final double CAP_MAHOU_REGEN = 100.0;    // mahou per second
-    // Arms: base width of the bare-fist pyramid crater at 100% Arms (blocks)
-    public static final double FULL_CRATER = 10.0;
+    public static final double V25_MAHOU_REGEN = 700.0, V100_MAHOU_REGEN = 2800.0; // mahou per second
 
     private final double t;
-    private final double stepT;
+    private final int maxMahou;
     private final OdAllocation alloc;
 
     public OdStats(int maxMahou, OdAllocation alloc) {
         this.t = clamp01(maxMahou / (double) CAP_MAHOU);
-        this.stepT = clamp01(maxMahou / (double) STEP_CAP_MAHOU);
+        this.maxMahou = maxMahou;
         this.alloc = alloc;
     }
 
@@ -88,6 +90,22 @@ public final class OdStats {
         return def + (full - def) * t * alloc.fraction(part);
     }
 
+    /**
+     * Arms / Legs / Torso: the value at 50,000 max mahou for this share (vanilla at 0%, v25 at 25%, v100 at 100%,
+     * straight lines in between), then scaled down towards vanilla with less max mahou.
+     */
+    private double lerp2(OdPart part, double def, double v25, double v100) {
+        return lerp2(part, def, v25, v100, t);
+    }
+
+    private double lerp2(OdPart part, double def, double v25, double v100, double progress) {
+        double f = alloc.fraction(part);
+        double atCap = f <= SHARE_UNIT
+                ? def + (v25 - def) * (f / SHARE_UNIT)
+                : v25 + (v100 - v25) * ((f - SHARE_UNIT) / (1.0 - SHARE_UNIT));
+        return def + (atCap - def) * progress;
+    }
+
     private static final double MAX_RESIST = 0.90;
 
     private double resist(OdPart part, double cap) {
@@ -100,26 +118,42 @@ public final class OdStats {
     }
 
     // Arms
-    public double attackDamage() { return lerp(OdPart.ARMS, DEF_ATTACK_DAMAGE, CAP_ATTACK_DAMAGE); }
-    public double breakSpeed() { return lerp(OdPart.ARMS, DEF_BREAK_SPEED, CAP_BREAK_SPEED); }
-    public double knockback() { return lerp(OdPart.ARMS, DEF_KNOCKBACK, CAP_KNOCKBACK); }
-    public double attackSpeed() { return lerp(OdPart.ARMS, DEF_ATTACK_SPEED, CAP_ATTACK_SPEED); }
-    /** Base width of the pyramid crater a bare-fist hit makes (0 or 1 = no crater). 10 at 100% Arms, 20k. */
-    public int craterSize() { return (int) Math.round(lerpFull(OdPart.ARMS, 0, FULL_CRATER)); }
+    public double attackDamage() { return lerp2(OdPart.ARMS, DEF_ATTACK_DAMAGE, V25_ATTACK_DAMAGE, V100_ATTACK_DAMAGE); }
+    public double breakSpeed() {
+        double mt = clamp01((maxMahou - MINING_START_MAHOU) / (double) (CAP_MAHOU - MINING_START_MAHOU));
+        return lerp2(OdPart.ARMS, DEF_BREAK_SPEED, V25_BREAK_SPEED, V100_BREAK_SPEED, mt);
+    }
+    public double knockback() { return lerp2(OdPart.ARMS, DEF_KNOCKBACK, V25_KNOCKBACK, V100_KNOCKBACK); }
+    public double attackSpeed() { return Math.max(DEF_ATTACK_SPEED, lerp2(OdPart.ARMS, DEF_ATTACK_SPEED, V25_ATTACK_SPEED, V100_ATTACK_SPEED)); }
+    /** Base width of the pyramid crater a bare-fist hit makes (0 or 1 = no crater): 3 at 25% Arms, 5 at 100%. */
+    public int craterSize() { return (int) Math.round(lerp2(OdPart.ARMS, 0, V25_CRATER, V100_CRATER)); }
 
     // Legs
-    public double jumpHeight() { return lerp(OdPart.LEGS, DEF_JUMP_HEIGHT, CAP_JUMP_HEIGHT); }
+    public double jumpHeight() { return lerp2(OdPart.LEGS, DEF_JUMP_HEIGHT, V25_JUMP_HEIGHT, V100_JUMP_HEIGHT); }
     public double jumpVelocity() { return jumpVelocityFor(jumpHeight()); }
-    public double safeFall() { return lerp(OdPart.LEGS, DEF_SAFE_FALL, CAP_SAFE_FALL); }
-    public double fallMultiplier() { return Math.max(0.0, lerp(OdPart.LEGS, DEF_FALL_MULT, CAP_FALL_MULT)); }
-    public double moveSpeed() { return lerpFull(OdPart.LEGS, DEF_MOVE_SPEED, FULL_MOVE_SPEED); }
-    public double swimSpeed() { return lerpFull(OdPart.LEGS, DEF_SWIM_SPEED, FULL_SWIM_SPEED); }
-    public double stepHeight() { return DEF_STEP + (CAP_STEP - DEF_STEP) * stepT * share(OdPart.LEGS); }
+    public double safeFall() { return lerp2(OdPart.LEGS, DEF_SAFE_FALL, V25_SAFE_FALL, V100_SAFE_FALL); }
+    public double fallMultiplier() { return Math.max(0.0, lerp2(OdPart.LEGS, DEF_FALL_MULT, V25_FALL_MULT, V100_FALL_MULT)); }
+    public double moveSpeed() { return Math.max(DEF_MOVE_SPEED, lerp2(OdPart.LEGS, DEF_MOVE_SPEED, V25_MOVE_SPEED, V100_MOVE_SPEED)); }
+    public double swimSpeed() { return lerp2(OdPart.LEGS, DEF_SWIM_SPEED, V25_SWIM_SPEED, V100_SWIM_SPEED); }
+
+    /**
+     * Step height follows max mahou on its own schedule: 1 block at 1,500 max mahou and 2 blocks at 2,000 with 25% or
+     * more in the Legs, and never above 2 after that. Less than 25% in the Legs gives proportionally less.
+     */
+    public double stepHeight() {
+        double sched;
+        if (maxMahou <= 1500) sched = DEF_STEP + (1.0 - DEF_STEP) * Math.max(0, maxMahou) / 1500.0;
+        else if (maxMahou < STEP_CAP_MAHOU) sched = 1.0 + (MAX_STEP - 1.0) * (maxMahou - 1500) / 500.0;
+        else sched = MAX_STEP;
+        double share = Math.min(1.0, alloc.fraction(OdPart.LEGS) / SHARE_UNIT);
+        return Math.min(MAX_STEP, DEF_STEP + (sched - DEF_STEP) * share);
+    }
 
     // Torso
-    public double maxHealth() { return lerpFull(OdPart.TORSO, DEF_MAX_HEALTH, FULL_MAX_HEALTH); }
-    public double armor() { return lerpFull(OdPart.TORSO, DEF_ARMOR, FULL_ARMOR); }
-    public double toughness() { return lerpFull(OdPart.TORSO, DEF_TOUGHNESS, FULL_TOUGHNESS); }
+    public double maxHealth() { return lerp2(OdPart.TORSO, DEF_MAX_HEALTH, V25_MAX_HEALTH, V100_MAX_HEALTH); }
+    public double armor() { return lerp2(OdPart.TORSO, DEF_ARMOR, V25_ARMOR, V100_ARMOR); }
+    /** Od never adds armour toughness; only real armour does. */
+    public double toughness() { return DEF_TOUGHNESS; }
 
     // Head
     public double poisonResist() { return resist(OdPart.HEAD, CAP_POISON_RESIST); }
@@ -127,7 +161,7 @@ public final class OdStats {
     public double ailmentResist() { return resist(OdPart.HEAD, CAP_AILMENT_RESIST); }
     public double hungerReduction() { return resist(OdPart.HEAD, CAP_HUNGER_REDUCTION); }
     public double healthRegen() { return lerp(OdPart.HEAD, 0, CAP_HEALTH_REGEN); }
-    public double mahouRegen() { return lerp(OdPart.HEAD, 0, CAP_MAHOU_REGEN); }
+    public double mahouRegen() { return lerp2(OdPart.HEAD, 0, V25_MAHOU_REGEN, V100_MAHOU_REGEN); }
 
     // ---------------------------------------------------------------- jump physics
 
@@ -163,6 +197,14 @@ public final class OdStats {
     // ---------------------------------------------------------------- mana leak range
 
     /** Mana Leak reach: 30 blocks per 1,000 max mahou, at most 300 blocks (10,000 max mahou). */
+    /** Od Leak's sensing range: 20 blocks at 100 max mahou, rising evenly to 100 blocks at 50,000. */
+    public static final double ESP_MIN = 20.0, ESP_MAX = 100.0, ESP_MIN_MAHOU = 100.0;
+
+    public static double espRange(int maxMahou) {
+        double t = (maxMahou - ESP_MIN_MAHOU) / (CAP_MAHOU - ESP_MIN_MAHOU);
+        return ESP_MIN + (ESP_MAX - ESP_MIN) * Math.max(0.0, Math.min(1.0, t));
+    }
+
     public static double leakRadius(int maxMahou) {
         return Math.max(4.0, Math.min(300.0, maxMahou * 0.03));
     }

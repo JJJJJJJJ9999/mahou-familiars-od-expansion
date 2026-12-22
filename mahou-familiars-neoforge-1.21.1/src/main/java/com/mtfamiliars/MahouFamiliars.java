@@ -26,6 +26,8 @@ public class MahouFamiliars {
 
     public MahouFamiliars(IEventBus modBus, ModContainer container) {
         ModItems.ITEMS.register(modBus);
+        com.mtfamiliars.registry.ModBlocks.BLOCKS.register(modBus);
+        com.mtfamiliars.registry.ModBlocks.BLOCK_ENTITIES.register(modBus);
         com.mtfamiliars.registry.ModEntities.ENTITY_TYPES.register(modBus);
         modBus.addListener(com.mtfamiliars.registry.ModEntities::registerAttributes);
         modBus.addListener(this::buildTabs);
@@ -46,6 +48,7 @@ public class MahouFamiliars {
         // Listed in Mahou Tsukai's own creative tab, next to its other scrolls.
         if (event.getTabKey().location().equals(ResourceLocation.fromNamespaceAndPath("mahoutsukai", "mahoutsukai_tab"))) {
             event.accept(ModItems.FAMILIARISE_SCROLL.get());
+            event.accept(ModItems.SPAWN_SCROLL.get());
             event.accept(ModItems.OD_TALISMAN.get());
         }
     }

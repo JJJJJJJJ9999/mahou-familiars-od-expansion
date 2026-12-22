@@ -36,6 +36,16 @@ The addon does **not** need Mahou Tsukai to compile, because it reads mahou by r
 * Any mob can be familiarised, bosses included (Wither, Ender Dragon, modded bosses). Only players and non-mob entities (armour stands, items and similar) can't be.
 * A creature that is bound but still alive reserves a slot. It shows as `...` in the inventory, so you can't overfill the inventory by binding many creatures before they die.
 
+### Spawn Scroll (Spawn Boundary)
+A boundary spell, like Tangible Boundary, that raises spawning in the chunk it's drawn in and the 8 chunks around it (a 3x3 chunk area, 48x48 blocks). It has its own page in the Knowledge Compendium.
+* **Make it:** draw a blood circle and add **1 Powdered Emerald + 1 Powdered Ender + 1 Powdered Gold**. No Mahou Tsukai spell (or the Familiarise scroll) uses this combination. Then right-click the circle with an empty hand:
+  * **without a Spell Cloth**, the circle comes alive where it lies;
+  * **drawn on a Spell Cloth**, it rolls up into a **Spawn Scroll**. Right-click the top of any block with the scroll to lay the active circle there (the scroll is used up).
+* **Control it:** right-click the active circle with an empty hand to open its slider: **0 to 3 spawns per second**, in steps of 0.05 (default 1). Only its caster can change it.
+* **What spawns:** every creature that could naturally spawn in that area, in every category: monsters, animals, bats, fish, squid, axolotls, and creatures from other mods. Each spawn (the rate is the total for the whole area) picks a random spot in the 9 chunks, on the surface or underground, and works out every kind of creature that could spawn at that exact spot: allowed by the biome or structure there, and passing its own spawn rules (monsters need darkness, fish need water, and so on). Then it spawns one of them at random, **each kind equally likely**, so rare and modded creatures turn up as often as common ones. If nothing can spawn at that spot it tries another, up to 16 per spawn.
+* It only spawns into chunks that are being simulated (near a player), and rests while the whole 9-chunk area already holds **40 creatures in total** (config `spawnCircleMobCap`).
+* Break it like any block to remove it.
+
 ### Familiar inventory (default key **G**)
 * Starts at **6 slots**. You get **+1 slot for every 3000 maximum mahou**, up to **15**. Slots you haven't unlocked yet are shown greyed out.
 * **Left-click a parchment** to open that familiar's control panel. A green dot means the familiar is on the field.
@@ -69,6 +79,9 @@ The addon does **not** need Mahou Tsukai to compile, because it reads mahou by r
 * A plain **Mystic Code** uses up one scroll per successful bind.
 * Nothing is spent when the bind fails, such as when nothing is targeted, the creature is already bound or your familiar inventory is full.
 
+### Summoning cleanses
+A familiar comes out of the familiar inventory clean, whether summoned or revived: harmful effects such as poison, wither and slowness are removed, freezing is thawed and fire is put out. Helpful effects are kept.
+
 ### Familiar levels (1 to 15)
 * Every familiar starts at **level 1** and earns XP from its kills. A kill is worth half the victim's max health (a zombie gives 10 XP). Kills by its projectiles, explosions, fangs, sonic booms or dragon's breath count too, and so do kills while you control it in Experience.
 * Each level needs a bit more XP (20 XP for level 2, then +10 more per level), so level 15 takes about 120 zombie-sized kills. Change this with the `familiarXpMultiplier` config.
@@ -79,6 +92,7 @@ The addon does **not** need Mahou Tsukai to compile, because it reads mahou by r
 * The level and XP show in the familiar inventory tooltip and the control panel, and you get a message and sound when a familiar levels up. Killing yourself or your own familiars gives no XP.
 
 ### How familiars fight
+* **Modded familiars keep their own attacks** (config `moddedFamiliarsUseOwnAI`, on by default). A wizard from another mod still casts its spells, a modded archer still shoots, and abilities the mod gave the mob still trigger. The familiar system only decides *whom* it fights: your attack orders, its attack logic, protecting you, and standing down with V. It still follows, stays, levels up and never hurts you or your other familiars. Turn the option off to give modded familiars the built-in melee / ranged attacks instead (useful if one particular mob misbehaves). Vanilla mobs and bosses always use the built-in attacks below.
 * **Brain-based mobs** (Warden, piglins, hoglins, goats, frogs, axolotls, villagers, ...) have their vanilla brain behaviours removed while summoned, so they follow Follow/Stay and attack orders like every other familiar.
 * **Special attacks** (config `specialAttacks`):
   * **Warden**: melees anything in reach. At 3 to 15 blocks it charges and fires its **sonic boom**, which ignores armour, has a 3 second cooldown and uses the vanilla animation and sounds. Its Darkness pulse no longer affects its owner, and it never digs back into the ground.
@@ -87,13 +101,15 @@ The addon does **not** need Mahou Tsukai to compile, because it reads mahou by r
   * **Blaze**: bursts of **three small fireballs**.
   * **Shulker**: **homing bullets** that cause levitation.
   * **Evoker**: **fang lines** along the ground. It never summons vexes.
+  * **Vex**: flies straight **through walls** when following you or chasing a target, and when you fly it in Experience, just like a wild vex.
   * **Skeletons, strays, witches, snow golems, drowned, pillagers, llamas** and other standard ranged mobs keep their normal ranged attack. Every familiar can also melee when close.
   * **Pillagers and crossbow piglins** load and fire their crossbows. A pillager or piglin with no crossbow in hand fights in melee instead.
 * **Wither and Ender Dragon familiars** have their vanilla AI switched off while summoned and are driven by a dedicated boss controller instead:
   * They follow you through the air, Stay where you leave them, hover near whatever they're fighting, and obey attack orders, attack logic and the V stand-down like any other familiar.
   * **Wither**: all three heads track the familiar's target (no more random victims) and it fires wither skulls at that target only.
-  * **Ender Dragon**: bites anything near its head and shoots **dragon fireballs** that leave dragon's breath. It stays at least 6 blocks above the ground, because it destroys blocks it flies through (when `mobGriefing` is on). A summoned dragon that dies skips the death animation and its XP reward, so it can't be farmed.
-  * Both can be ridden and flown in Experience.
+  * **Ender Dragon**: fights like the real boss. It **circles** its target about 20 blocks out, breathing **dragon fireballs** at it, then every few seconds it roars and **dives straight in** to tackle and **bite**, swoops on past and climbs back into its circle to do it again. Its fireballs fly through the dragon itself, you and your familiars, and where they land they hurt everything close by (12 damage) as well as leaving the lingering dragon's breath cloud. Its wings and head only hit what it's fighting, never you, your familiars or its rider, and it doesn't smash through blocks. Outside its dives it stays at least 6 blocks above the ground. A summoned dragon that dies skips the death animation and its XP reward, so it can't be farmed.
+  * Both can be ridden and flown in Experience. Right-click any part of the Ender Dragon (head, body, wings, tail) to climb on.
+  * The Ender Dragon is fully animated (wings, flight, body parts) while it follows you, fights, comes back when called and is ridden. Its own boss-fight flight is switched off while it's your familiar.
 * **Friendly fire is blocked**: nothing a familiar does (melee, explosions, fireballs, fangs, sonic booms) can damage its owner or the owner's other familiars, including the exploding creeper itself.
 * Familiars switch to melee against targets their normal attack can't hurt: endermen dodge projectiles, fire-immune mobs ignore blaze fireballs, witch potions heal undead and raiders, snowballs only hurt blazes, and evoker fangs never hit other illagers.
 * The attack signal (V) looks past your own familiars, so a big familiar such as an iron golem standing in front of you doesn't block the order.
@@ -103,6 +119,7 @@ The addon does **not** need Mahou Tsukai to compile, because it reads mahou by r
 * Your familiars ignore **your own** Mahou Tsukai boundaries. Drain Life doesn't hurt them, Displacement doesn't move them, Gravity doesn't pull them, Alarm doesn't go off for them, and they walk straight through your Tangible boundary's walls.
 * **Other players' boundaries still affect them normally.**
 * This works by adding your familiars to Mahou Tsukai's own "immune to this caster" check (the one that already spares you and your tamed pets). As a side effect, your other Mahou Tsukai spells that use that check also spare your familiars.
+* **Contracts count too:** the familiars of a player contracted with the boundary's caster are treated the same way. Displacement, Drain Life and the caster's other boundaries leave them alone, and they walk through the caster's Tangible Boundary.
 * It's done with two small Mixins (`mahou_familiars.mixins.json`). If a future Mahou Tsukai update renames those parts, the Mixins switch themselves off instead of crashing.
 
 ### Sun protection
@@ -141,32 +158,34 @@ Od is this addon's name for mana. All of Mahou Tsukai's own text says "Od" inste
 
 **The Od Flow section.** Press **U**, or click the **Od** button beside your inventory, to open it. An **Inventory** button takes you back.
 * The section shows a body diagram with a slider for each part: Head, Torso, Arms and Legs.
-* Dragging one slider moves the others so the total always stays at 100%.
+* Each slider moves on its own; the others stay where they are. A **Total** line shows the sum. You can leave some Od unused (under 100%), but a split **over 100% turns the total red and isn't saved**. Lower another part until it's 100% or less and it saves again.
 * Preset buttons: **Balanced** (25% in each part), or **Head**, **Torso**, **Arms** or **Legs**, which put 70% in that part and 10% in each of the others.
 * Hover over a part to see what it gives you now, and what it would give with 100% there.
 
 **How strong it is.**
-* Most values in the table are what **25%** of your Od in a part gives at **20,000 max mahou**. Every further 25% adds the same boost again, so **100% gives 4 times the boost** over vanilla.
-* Walking speed, swimming speed and the Torso are set by their **100%** values instead: 17 blocks/s, 60 health, 60 Od armour and 48 toughness.
-* The boost grows steadily from nothing at 0 max mahou up to full strength at 20,000, and stops there.
+* **Arms, Legs and Torso** have exact values at **50,000 max mahou** for **25%** and for **100%** in the part (table below). Shares in between fall on a straight line, and below 25% fade towards vanilla.
+* **Head:** the table shows what 25% gives at 50,000 max mahou. Every further 25% adds the same again, up to 90% for resistances.
+* Everything grows steadily with max mahou from nothing at 0 up to the table values at 50,000, and stops there. Mining speed only starts rising above 1,000 max mahou.
+* When Od changes your max health (turning Od flow on or off, or moving Od into or out of the Torso), you keep the same **percentage** of health. For example, 30/60 becomes 10/20 and the other way round.
+* **Step height** is the exception. With 25% or more in Legs it reaches 1 block at 1,500 max mahou and 2 blocks at 2,000, and never goes higher.
 * The values are fixed in the code and can't be changed in the config.
-* Percentage resistances stop at 90%, and fall damage stops at none.
 * Bonuses are written into your **base** attributes, so potions and gear still stack on top.
-* The buffs apply only while Od flow is on **and** your appearance isn't **No Leakage**. Hiding your Od completely means it isn't strengthening you either.
+* **Armour toughness is never changed by Od.** Only real armour adds it.
+* The buffs apply only while Od flow is on **and** your appearance isn't **No Leakage**.
 
-| Part | 25% in the part (20,000 max mahou) | 100% in the part (20,000 max mahou) |
+| Part | 25% in the part (50,000 max mahou) | 100% in the part (50,000 max mahou) |
 |---|---|---|
-| **Arms** | Attack damage 50, mining speed ×150, knockback 50, attack speed 10/s, pyramid crater about 3 wide | Attack damage 197, mining speed ×597, knockback 200, attack speed 28/s, pyramid crater 10 wide |
-| **Legs** | Jump 10 blocks, safe fall 100 blocks, fall damage ×0.1, walk ~7.5 blocks/s, swim ~6 blocks/s, step 2 blocks* | Jump ~36 blocks, safe fall 391 blocks, no fall damage, walk 17 blocks/s, swim ~17 blocks/s, step ~6 blocks* |
-| **Torso** | Max health 30, Od armour 15, toughness 12 | Max health 60, Od armour 60, toughness 48 |
-| **Head** | Poison/wither damage −80%, freezing −90%, 50% chance to resist ailments, −60% hunger, +1 HP/s (7+ food), +100 Od/s | Poison/wither −90%, freezing −90%, 90% ailment resistance, −90% hunger, +4 HP/s, +400 Od/s |
+| **Arms** | Attack damage 40, mining speed ×25, knockback 15, attack speed 4/s (vanilla; see note), pyramid crater 3×3 | Attack damage 50, mining speed ×40, knockback 30, attack speed 5/s, pyramid crater 5×5 |
+| **Legs** | Walk 5 blocks/s, jump 2 blocks, safe fall 25 blocks, fall damage ×0.7, swim ~4 blocks/s, step 2 blocks | Walk 6 blocks/s, jump 4 blocks, safe fall 45 blocks, fall damage ×0.5, swim ~8 blocks/s, step 2 blocks |
+| **Torso** | Max health 40 (×2), Od armour 74.11 | Max health 60 (×3), Od armour 74.64 |
+| **Head** | Poison/wither damage −80%, freezing −90%, 50% chance to resist ailments, −60% hunger, +1 HP/s (7+ food), +700 Od/s | Poison/wither −90%, freezing −90%, 90% ailment resistance, −90% hunger, +4 HP/s, +2,800 Od/s |
 
-\* Step height reaches full strength already at 2,000 max mahou.
+Note: the 25% attack speed (2/s) is lower than vanilla's 4/s. Od never makes you weaker, so it stays at vanilla.
 
 **Bare-fist craters.** Breaking a block with an **empty hand**, while not sneaking, punches a **pyramid-shaped** dent into the surface. The base is a square at that block, and each layer further in the direction you're looking is one block narrower, ending in a point.
-* Its size follows your Arms share and max mahou: the base is 10×10 (10 blocks deep) at 100% Arms with 20,000 max mahou, and about 3×3 at 25%.
+* Its size follows your Arms share and max mahou: the base is 5×5 (5 blocks deep) at 100% Arms with 50,000 max mahou, and 3×3 at 25%.
 * The crater is carved over a few moments rather than all at once, to keep the game smooth.
-* It only takes blocks you could break bare-handed within about **1 second** at your current mining speed. Obsidian only goes once your Arms make you that fast: not at 25% Arms with 20,000 max mahou, but yes at 100%.
+* It only takes blocks you could break bare-handed within about **1 second** at your current mining speed. Obsidian only goes once your Arms make you fast enough.
 * It skips unbreakable blocks, liquids and anything with contents (chests, furnaces...).
 * It respects claims and spawn protection.
 * Crater blocks don't drop items. Only the block you punched does.
@@ -177,7 +196,7 @@ Od is this addon's name for mana. All of Mahou Tsukai's own text says "Od" inste
 
 **No armour cap.** Vanilla caps armour at 30 points, and its damage maths stops improving past 20. Both limits are lifted for players.
 * Up to 20 armour points, damage reduction works exactly like vanilla.
-* Above 20 it keeps rising, with smaller gains as it climbs: 15 armour blocks about 60% (like vanilla), 40 about 89%, 60 about 92%. Toughness also helps against big hits, as in vanilla. It never reaches 100%.
+* Above 20 it keeps rising, with smaller gains as it climbs: 40 armour blocks about 89%, 74 about 94%. It never reaches 100%. Toughness (from real armour only) still helps against big hits, as in vanilla.
 * Normal armour stacks on top of Od armour.
 
 **Landing craters.** While Od flow is on, landing after a fall of 5 blocks or more leaves a bowl-shaped crater under you.
@@ -187,28 +206,30 @@ Od is this addon's name for mana. All of Mahou Tsukai's own text says "Od" inste
 **Punch shockwaves.** From **5,000 max mahou**, a fully charged bare-fist hit on a creature (with Od flow on) sends out a shockwave.
 * It knocks everything around the target back, and deals 15% of your punch damage to everything except the target, which takes the normal hit.
 * Your familiars, your pets and players you can't hurt (no PvP) are spared.
-* It grows from 2 blocks at 5,000 max mahou to 10 blocks at 20,000. The boom gets louder and deeper as it grows.
-
-**Jumping.** While Od flow is on, a jump keeps the horizontal speed you had just before jumping until you land, always heading the way you're facing. A standing jump stays straight up. The carried speed never goes above your normal sprinting speed, so jumping again and again can't build up speed.
+* It grows from 2 blocks at 5,000 max mahou to 10 blocks at 50,000.
 
 ### Aura colour
-Click **Aura colour** in the Od Flow section to choose the colour of your Od. You can pick one of 16 swatches, or set any hue and brightness. Everyone sees it on your Od armour shell and your Od Leak film. Very dark colours make the Od armour shell faint, because it glows by adding light.
+Click **Aura colour** in the Od Flow section to choose the colour of your Od. You can pick one of 16 swatches, or set any hue and brightness. Everyone sees it on your Od armour shell and your Od Leak film. The swirl texture is neutral grey, so the shell and the leak cone show exactly the colour you pick. Very dark colours look faint on them, because they glow by adding light.
 
-### Od appearance (hold Y)
-Hold **Y**, point at an option, and let go of Y (or click the option).
+### Od appearance (hold J)
+Hold **J**, point at an option, and let go of J (or click the option).
 * **No Leakage:** no Od shows outside your body. Other players' Od Leak can't detect you. Your Od flow buffs are switched off while you hide like this.
 * **Contained:** Od flows over your body. An Od armour shell in your aura colour covers every part holding at least 10% of your Od. Picking this switches Od flow on.
 * **Od Leak:** your Od keeps spreading outwards, about 20 blocks a second, up to 30 blocks per 1,000 max mahou (300 blocks at 10,000). Picking this switches Od flow on.
-  * Everyone can see it as a faint, see-through film in your aura colour. It flows out from your feet across floors, up walls and over ceilings like a liquid, creeping across each block in half-block steps with a soft, glowing front edge.
-  * A towering **cone** of your aura also spirals around you. Its round base sits at your feet (10 blocks across at 20,000 max mahou) and its tip points 45 blocks up into the sky, smaller with less max mahou. A half sphere of the same width dips into the ground below the base, so the aura still wraps around your feet when you jump. It rises over about a second and a half when the leak starts.
-  * Every creature inside it glows through walls, colour-coded:
+  * Everyone can see it as a faint, see-through film in your aura colour. It spreads out from your feet across floors, up walls and over ceilings, covering the surfaces around you as it grows, with a brighter leading edge. It only coats surfaces you can actually see: it doesn't show through floors or walls, so caves under your feet stay hidden.
+  * A towering **cone** of your aura also spirals around you. Its round base sits at your feet (5 blocks across at 50,000 max mahou) and its tip points 45 blocks up into the sky, smaller with less max mahou. A half sphere of the same width dips into the ground below the base, so the aura still wraps around your feet when you jump. It rises over about a second and a half when the leak starts.
+  * Every creature inside it gets a small circle on your screen, seen through walls. The circle is always the same size, and 70% see-through so you can still see the creature behind it. It's colour-coded:
     * **purple:** a modded creature
     * **green:** peaceful
     * **white:** neutral
     * **red:** attacks you on sight
     * **blue:** a player
-  * Creatures too far away for your game to have loaded show as a coloured box instead.
+  * **Sensing range** grows with the leak, up to **20 blocks at 100 max mahou**, rising evenly to **100 blocks at 50,000 max mahou** (about 1.6 blocks per 1,000). The film itself still spreads further.
+  * Only creatures your game has loaded are shown; ones too far away to be loaded get no circle.
   * A line at the top of the screen shows the current range and how many creatures you sense.
+  * **Od Flow menu options** (your own game only, saved between sessions):
+    * **Sense limit:** type how many creatures Od Leak marks at most, nearest first. Leave it empty or click **All** to mark every creature in range.
+    * **Leak film: Shown / Hidden:** hides every Od Leak film (yours and other players') for you. The circles, cone and buffs stay.
 
 ### Od Talisman
 Craft one (shapeless) from **paper + gold nugget + amethyst shard**.
@@ -219,13 +240,54 @@ Craft one (shapeless) from **paper + gold nugget + amethyst shard**.
 The tooltip shows the saved percentages, and a talisman holding a saved split shimmers.
 
 ### Performance
-Every new screen uses flat colour fills only, with no menu blur on 1.21.1, which also applies to the familiar screens. The Od armour is one extra model pass, like wearing a piece of armour. The Od Leak film is worked out 16×16×16 blocks at a time, only within about 56 blocks of your camera. Each piece is stored once on the graphics card, and a few pieces update per tick as the film spreads. At most two players' films are drawn at once. Far-off Od Leak markers are drawn in one small batch.
+* Every new screen uses flat colour fills only, with no menu blur on 1.21.1, which also applies to the familiar screens. The Od armour is one extra model pass, like wearing a piece of armour.
+* **The Od Leak film is built in the background.** The game copies the block data of a 16×16×16 section (cheap), and a separate background thread works out the film from that copy. Finished sections are uploaded to the graphics card a few per frame and then drawn with one call each, skipping any section that's off screen. The film is only built within about 56 blocks of your camera, and at most two players' films show at once.
+* **Od Leak watches your frame rate.** It learns your normal FPS while no Od Leak is on screen. While one is, if FPS drops clearly below normal it automatically scales itself down until FPS recovers, then slowly raises detail again. Scaling down means:
+  * fewer film updates per tick
+  * a shorter film range (down to about 24 blocks)
+  * one player's film instead of two
+  * sensing creatures less often (every 2 ticks normally, up to every 12)
+  * a simpler aura cone
+* **Detection circles.** Every circle is the same small texture, all drawn in one go: one draw call in total, and one point worked out per creature. There's no glowing outline (which drew every creature a second time and ran a full-screen effect).
+* **Detection runs on your own game, in the background.** Your game already knows every creature it has loaded, so the server no longer searches the leak's area (up to 600 blocks across) and sends the results. Every few ticks your game quickly notes nearby creatures, and a background thread sorts them nearest first and applies your sense limit.
+
+### Mahou Tsukai performance patches
+These make Mahou Tsukai's own effects lighter without changing how they look. If a Mahou Tsukai update changes the code they patch, they switch themselves off and it renders as normal.
+* **Mystic Eyes of Leyline Perception:** Mahou Tsukai checked about 40,000 columns for leylines every frame and drew every beam piece and rune ring as its own draw call, often thousands per frame. The leyline map is now only worked out again when you move to another block, and everything is drawn together, one draw per texture. The 100-block view range is unchanged.
+* **Rho Aias:** its petals and rings are drawn together instead of one draw each. The shield's projectile sweep (every entity within 30 blocks) now runs only on the server, every other tick, instead of every tick on the server and on every client.
+* **Render styles:** Mahou Tsukai created a fresh, uniquely named render style for every circle piece and rune ring each frame. On 1.21.1 each one was also kept in a cache that never shrinks, so it slowly grew while those effects were on screen. One style per texture is reused now.
+
+### Server performance
+* **Od Leak costs the server nothing** now (see above): no area searches, no result packets.
+* **Tangible Boundary walls** check a quarter of their blocks each tick, instead of every block of the wall every tick. Each part is still checked 5 times a second, and the border guard stops anything crossing a gap in between.
+* **Craters** (fists, landing, Gandr) remove at most 300 blocks per tick. That keeps the block updates sent to nearby players small, so big craters don't cause lag spikes; a large crater takes a second or two to finish.
+* **Head Od regen** updates your mahou bar every 5 seconds instead of every second. Mahou Tsukai's update packet carries your whole mahou state each time.
+* **Rho Aias** projectile sweeps: see Mahou Tsukai performance patches.
+
+### Staff of Explosive Od Condensation
+* **Everyone nearby sees the explosion effect.** Mahou Tsukai meant to send its big blast visual to every player within 128 blocks, but it sent it to the caster instead, once per nearby player. Other players only ever saw a plain vanilla explosion, and the caster's game drew the effect several times over. Now the caster gets it once and every other player within 128 blocks gets it too (AOE and big explosion modes).
+* In AOE mode, its explosive projectile normally only blows up when it hits something. Now it also detonates by itself:
+  * after travelling **50 blocks**;
+  * as soon as it flies past the server's simulation distance (it used to freeze in mid-air there, still visible but never moving);
+  * if it stops moving for half a second for any other reason.
 
 ### Mahou Tsukai balance caps
+* **Gandr craters** (config `gandrCraters`): Gandr blasts a pyramid crater where it hits, pointing along the shot. It's a single block at low max mahou and grows with your max mahou up to a **10x10 pyramid at 10,000 max mahou**. It never breaks chests or anything else that holds items, mahoujin and blood circles (anything with a block entity), obsidian, crying obsidian, bedrock and other unbreakable blocks, or Tangible Boundary walls. Claimed land is respected: blocks you couldn't break yourself there are left alone.
 * **Gandr** deals at most **100 damage**. With Mahou Tsukai's default settings (0.01 damage per max mahou) it stops growing at 10,000 max mahou.
 * **Caliburn** stops at **100 attack damage**.
   * A Caliburn that's already stronger is brought down to 100 as soon as it's in your inventory.
   * Clarent and Morgan grow the same way but aren't affected.
+
+### Tangible Boundary: a true wall
+Mahou Tsukai's **Tangible Boundary** now holds like a real barrier.
+* **Unbreakable border:** survival players, explosions and mobs (vanilla or modded) can't break its border blocks. If something deletes one directly, as some modded mobs do, it's put back within a tick.
+* **Mobs kept out:** a mob walking or flying into the border from outside is frozen in place (its speed wiped and its pathfinding stopped) and pushed back away from the border.
+* **Mobs kept in:** anything trapped inside is frozen and pushed back inwards whenever it reaches the border, so it can't push or clip its way out.
+* **No teleporting across:** endermen, ender pearls and chorus fruit can't teleport across the border, in or out. Commands like /tp still work.
+* **No getting through by any route:** every tick, anything that crossed the border anyway (mobs that ignore collisions and move by setting their own position, like Don't Go Out's Dweller, or mobs that noclip or teleport) is put straight back where it was. A hostile or modded creature that suddenly appears inside an established boundary is thrown back out through the nearest wall. Animals, villagers, golems and pets of the caster or contracted players can still be born or built inside.
+* **Fully removed when broken:** breaking the boundary's circle takes down all of its border blocks. Leftover border blocks from boundaries broken before this update are cleaned up automatically when you go near them.
+* **Who passes through:** the boundary's caster, their familiars, every player contracted with the caster (Mahou Tsukai only counted contracts one way round, so some contracted players used to get blocked) and those players' familiars. Spectators aren't affected either.
+* **Bodies stay put:** the stand-in body left behind during **Familiar Magic: Experience** counts as its owner. If you're the caster or contracted with them, your body stays exactly where you left it, in this boundary and in Mahou Tsukai's other boundaries (Displacement, Drain Life and so on).
 
 ### Keybinds
 All of them can be changed under *Options → Controls → Key Binds → Mahou Tsukai: Familiars*.
@@ -238,7 +300,7 @@ All of them can be changed under *Options → Controls → Key Binds → Mahou T
 | Descend while riding a flying familiar | Left Alt |
 | Toggle Od flow | H |
 | Open the Od Flow section | U |
-| Od appearance wheel (hold) | Y |
+| Od appearance wheel (hold) | J |
 
 ### Other behaviour
 * Familiars never target their owner or the owner's other familiars. Hostile mobs lose their normal targeting when summoned, so a summoned zombie won't hunt players.

@@ -36,9 +36,6 @@ public final class ClientEvents {
                 e.setSwingHand(true);
             }
         });
-        bus.addListener(EventPriority.NORMAL, false, net.neoforged.neoforge.event.entity.living.LivingEvent.LivingJumpEvent.class, e -> {
-            if (e.getEntity() == Minecraft.getInstance().player) com.mtfamiliars.client.od.OdClient.onLocalJump();
-        });
         bus.addListener(EventPriority.NORMAL, false, ScreenEvent.Init.Post.class, OdUi::onScreenInit);
         bus.addListener(EventPriority.NORMAL, false, ScreenEvent.Render.Pre.class, OdUi::onScreenRender);
         bus.addListener(EventPriority.NORMAL, false, net.neoforged.neoforge.client.event.RenderLevelStageEvent.class,
@@ -47,7 +44,10 @@ public final class ClientEvents {
                 com.mtfamiliars.client.od.LeakOverlay::render);
         bus.addListener(EventPriority.NORMAL, false, net.neoforged.neoforge.client.event.RenderLevelStageEvent.class,
                 com.mtfamiliars.client.od.OdColumn::render);
-        bus.addListener(EventPriority.NORMAL, false, net.neoforged.neoforge.client.event.RenderGuiEvent.Post.class, e -> OdUi.renderHud(e.getGuiGraphics()));
+        bus.addListener(EventPriority.NORMAL, false, net.neoforged.neoforge.client.event.RenderGuiEvent.Post.class, e -> {
+            com.mtfamiliars.client.od.LeakMarkers.renderScreen(e.getGuiGraphics());
+            OdUi.renderHud(e.getGuiGraphics());
+        });
         bus.addListener(EventPriority.NORMAL, false, ClientPlayerNetworkEvent.LoggingOut.class, e -> {
             com.mtfamiliars.client.od.OdClient.reset();
             ClientPossession.stopLocal();

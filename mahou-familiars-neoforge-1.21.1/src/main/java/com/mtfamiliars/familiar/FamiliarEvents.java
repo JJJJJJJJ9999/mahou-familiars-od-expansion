@@ -60,6 +60,10 @@ public final class FamiliarEvents {
             if (com.mtfamiliars.familiar.ai.BossController.onEntityTick(e.getEntity())) e.setCanceled(true);
         });
         bus.addListener(EventPriority.NORMAL, false, ServerStoppedEvent.class, e -> FamiliarManager.clearRuntime());
+        // Ender Dragon familiar fireballs: fly through the dragon and friends, splash damage where they land.
+        bus.addListener(EventPriority.HIGH, false, net.neoforged.neoforge.event.entity.ProjectileImpactEvent.class, e -> {
+            if (com.mtfamiliars.familiar.ai.DragonBreath.onImpact(e.getProjectile(), e.getRayTraceResult())) e.setCanceled(true);
+        });
         // While projected, the invisible player hovering over the familiar must not vacuum up items / XP.
         bus.addListener(EventPriority.HIGH, false, net.neoforged.neoforge.event.entity.player.ItemEntityPickupEvent.Pre.class, e -> {
             if (FamiliarManager.isProjecting(e.getPlayer().getUUID())) e.setCanPickup(net.neoforged.neoforge.common.util.TriState.FALSE);
@@ -85,7 +89,7 @@ public final class FamiliarEvents {
         ItemStack stack = event.getItemStack();
         // Empty hand on your own flying familiar: ride it.
         if (stack.isEmpty() && event.getHand() == net.minecraft.world.InteractionHand.MAIN_HAND
-                && event.getEntity() instanceof ServerPlayer rider && event.getTarget() instanceof Mob mount
+                && event.getEntity() instanceof ServerPlayer rider && mountTarget(event.getTarget()) instanceof Mob mount
                 && FamiliarManager.tryMount(rider, mount)) {
             event.setCanceled(true);
             event.setCancellationResult(InteractionResult.SUCCESS);
@@ -190,5 +194,11 @@ public final class FamiliarEvents {
 
     private static void onChangedDimension(PlayerEvent.PlayerChangedDimensionEvent event) {
         if (event.getEntity() instanceof ServerPlayer sp) FamiliarManager.onOwnerChangedDimension(sp);
+    }
+
+    /** Right-clicking any part of the Ender Dragon (head, neck, wings...) counts as clicking the dragon itself. */
+    private static net.minecraft.world.entity.Entity mountTarget(net.minecraft.world.entity.Entity target) {
+        if (target instanceof net.minecraft.world.entity.boss.EnderDragonPart part) return part.parentMob;
+        return target;
     }
 }

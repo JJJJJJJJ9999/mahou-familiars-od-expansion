@@ -1,5 +1,7 @@
 package com.mtfamiliars.familiar.ai;
 
+import com.mtfamiliars.familiar.MovementMode;
+
 import net.minecraft.util.Unit;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.goal.Goal;
@@ -40,12 +42,29 @@ public class FamiliarUpkeepGoal extends Goal implements FamiliarGoal {
     @Override
     public void tick() {
         FamiliarCombat.tick(mob);
+        if (FamiliarAI.usesNativeAI(mob)) syncNativeTarget();
         if (--timer > 0) return;
         timer = 20;
         if (mob instanceof Warden warden) {
             warden.getBrain().setMemoryWithExpiry(MemoryModuleType.DIG_COOLDOWN, Unit.INSTANCE, 1200L);
             FamiliarContext ctx = FamiliarContext.of(mob);
             if (ctx != null && ctx.owner() != null) warden.clearAnger(ctx.owner());
+        }
+    }
+
+    /**
+     * Modded familiars fight with their own AI, so every tick their own target (and brain attack memory) is set to
+     * exactly the familiar's target: the one you ordered or the attack logic chose, or nothing.
+     */
+    private void syncNativeTarget() {
+        FamiliarContext ctx = FamiliarContext.of(mob);
+        if (ctx == null || ctx.possessed()) return;
+        net.minecraft.world.entity.LivingEntity t = FamiliarCombat.getTarget(mob);
+        if (ctx.record().movement != MovementMode.STAY && FamiliarCombat.isValidTarget(mob, t, ctx.ownerId())) {
+            FamiliarCombat.reassertTarget(mob);
+        } else {
+            if (mob.getTarget() != null) mob.setTarget(null);
+            mob.getBrain().eraseMemory(MemoryModuleType.ATTACK_TARGET);
         }
     }
 }

@@ -28,6 +28,8 @@ public final class OdEvents {
             if (e.getEntity() instanceof ServerPlayer sp) {
                 OdManager.tick(sp);
                 com.mtfamiliars.compat.CaliburnCompat.tick(sp);
+                // Clean up leftover Tangible Boundary blocks whose boundary no longer exists (every 5 s, staggered).
+                if ((sp.tickCount + sp.getId()) % 100 == 0) com.mtfamiliars.compat.TangibleWall.sweepOrphans(sp.serverLevel(), sp);
             }
         });
         // Caliburn damage cap: clamp after Mahou Tsukai's own attack handling and before the beam fires.
@@ -56,6 +58,34 @@ public final class OdEvents {
         bus.addListener(EventPriority.NORMAL, false, ServerStoppedEvent.class, e -> {
             OdManager.clearRuntime();
             OdCrater.clear();
+            com.mtfamiliars.compat.TangibleWall.clear();
+            com.mtfamiliars.compat.StaffProjectiles.clear();
+        });
+        // Tangible boundary = true wall (see TangibleWall).
+        bus.addListener(EventPriority.NORMAL, false, net.neoforged.neoforge.event.tick.LevelTickEvent.Post.class, e -> {
+            if (e.getLevel() instanceof net.minecraft.server.level.ServerLevel sl) {
+                com.mtfamiliars.compat.TangibleWall.tickLevel(sl);
+                com.mtfamiliars.compat.StaffProjectiles.tickLevel(sl);
+            }
+        });
+        // Staff of Explosive Od Condensation: AOE projectiles detonate after 50 blocks / when frozen (StaffProjectiles).
+        bus.addListener(EventPriority.NORMAL, false, net.neoforged.neoforge.event.entity.EntityJoinLevelEvent.class, e ->
+                com.mtfamiliars.compat.StaffProjectiles.onJoin(e.getEntity()));
+        bus.addListener(EventPriority.HIGH, false, net.neoforged.neoforge.event.entity.EntityTeleportEvent.class, e -> {
+            if (e instanceof net.neoforged.neoforge.event.entity.EntityTeleportEvent.TeleportCommand
+                    || e instanceof net.neoforged.neoforge.event.entity.EntityTeleportEvent.SpreadPlayersCommand) return;
+            if (!e.getEntity().level().isClientSide
+                    && com.mtfamiliars.compat.TangibleWall.blocksTeleport(e.getEntity(), e.getTargetX(), e.getTargetY(), e.getTargetZ()))
+                e.setCanceled(true);
+        });
+        bus.addListener(EventPriority.HIGH, false, net.neoforged.neoforge.event.level.BlockEvent.BreakEvent.class, e -> {
+            if (e.getLevel() instanceof net.minecraft.world.level.Level lvl && com.mtfamiliars.compat.TangibleWall.isBorderBlock(lvl, e.getPos())
+                    && (e.getPlayer() == null || !e.getPlayer().isCreative())) e.setCanceled(true);
+        });
+        bus.addListener(EventPriority.NORMAL, false, net.neoforged.neoforge.event.level.ExplosionEvent.Detonate.class, e ->
+                e.getAffectedBlocks().removeIf(pos -> com.mtfamiliars.compat.TangibleWall.isBorderBlock(e.getLevel(), pos)));
+        bus.addListener(EventPriority.HIGH, false, net.neoforged.neoforge.event.entity.living.LivingDestroyBlockEvent.class, e -> {
+            if (com.mtfamiliars.compat.TangibleWall.isBorderBlock(e.getEntity().level(), e.getPos())) e.setCanceled(true);
         });
         // Arms: bare-fist craters. Permission check for every crater block = the normal block break event.
         OdCrater.canBreak = (player, pos) -> !net.neoforged.neoforge.common.NeoForge.EVENT_BUS.post(

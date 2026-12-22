@@ -7,13 +7,23 @@
     "ContractImmunityMixin",
     "TangibleWhitelistMixin",
     "MysticCodeSlotMixin",
-    "GandrDamageCapMixin"
+    "GandrDamageCapMixin",
+    "TangibleBoundaryTickMixin",
+    "GandrImpactMixin",
+    "EnderDragonFamiliarMixin",
+    "RhoAiasTickMixin",
+    "BakuretsuShareBeamProjectileEntityMixin",
+    "BakuretsuShareMysticStaffMahoujinEntityMixin",
+    "BakuretsuShareMysticStaffMixin"
   ],
   "injectors": {
     "defaultRequire": 0
   },
   "client": [
     "MinecraftGlowMixin",
-    "EntityTeamColorMixin"
+    "EntityTeamColorMixin",
+    "MahouRenderTypeCacheMixin",
+    "LeylineRenderMixin",
+    "RhoAiasRenderMixin"
   ]
 }

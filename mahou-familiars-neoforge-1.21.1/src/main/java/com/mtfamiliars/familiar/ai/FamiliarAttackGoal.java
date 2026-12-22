@@ -21,6 +21,7 @@ public class FamiliarAttackGoal extends Goal implements FamiliarGoal {
     public boolean canUse() {
         FamiliarContext ctx = FamiliarContext.of(mob);
         if (ctx == null || ctx.possessed() || ctx.record().movement == MovementMode.STAY) return false;
+        if (FamiliarAI.usesNativeAI(mob)) return false; // its own attack / spell goals fight the target
         return FamiliarCombat.isValidTarget(mob, FamiliarCombat.getTarget(mob), ctx.ownerId());
     }
 

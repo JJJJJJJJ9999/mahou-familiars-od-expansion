@@ -46,6 +46,8 @@ public final class ScrollRitual {
     private static Method listGet;
     private static String gold;
     private static String eye;
+    private static String emerald;
+    private static String ender;
 
     private ScrollRitual() {}
 
@@ -62,7 +64,9 @@ public final class ScrollRitual {
             Class<?> registrar = Class.forName("stepsword.mahoutsukai.block.spells.MahoujinRecipeRegistrar");
             gold = (String) registrar.getField("POWDERED_GOLD").get(null);
             eye = (String) registrar.getField("POWDERED_EYE").get(null);
-            available = gold != null && eye != null;
+            emerald = (String) registrar.getField("POWDERED_EMERALD").get(null);
+            ender = (String) registrar.getField("POWDERED_ENDER").get(null);
+            available = gold != null && eye != null && emerald != null && ender != null;
         } catch (Throwable t) {
             MahouFamiliars.LOGGER.error("Could not hook Mahou Tsukai blood circles; the Familiarise scroll cannot be made", t);
         }
@@ -79,15 +83,30 @@ public final class ScrollRitual {
 
     /** True if this blank circle holds exactly 2 Powdered Gold + 1 Powdered Eye. */
     private static boolean isFamiliariseCircle(BlockEntity be) {
+        return holds(be, gold, 2, eye, 1);
+    }
+
+    /**
+     * Spawn boundary: 1 Powdered Emerald + 1 Powdered Ender + 1 Powdered Gold. No Mahou Tsukai spell uses this
+     * combination (checked against 1.20.1 v1.34.74 and 1.21.1 v1.36.31), and neither does the Familiarise scroll.
+     */
+    private static boolean isSpawnCircle(BlockEntity be) {
+        return holds(be, emerald, 1, ender, 1, gold, 1);
+    }
+
+    /** The circle holds exactly 3 catalysts, in these counts ({powder, count, powder, count, ...}). */
+    private static boolean holds(BlockEntity be, Object... wanted) {
         init();
         if (!available || be == null || !tileClass.isInstance(be)) return false;
         try {
             if (((Number) getNumCatalysts.invoke(be)).intValue() != 3) return false;
             Object list = getCatalysts.invoke(be);
             if (list == null) return false;
-            Object g = listGet.invoke(list, gold);
-            Object e = listGet.invoke(list, eye);
-            return g instanceof Number gn && gn.intValue() == 2 && e instanceof Number en && en.intValue() == 1;
+            for (int i = 0; i < wanted.length; i += 2) {
+                Object n = listGet.invoke(list, (String) wanted[i]);
+                if (!(n instanceof Number num) || num.intValue() != (Integer) wanted[i + 1]) return false;
+            }
+            return true;
         } catch (Throwable t) {
             return false;
         }
@@ -121,6 +140,27 @@ public final class ScrollRitual {
         if (held.isEmpty()) {
             if (hand != InteractionHand.MAIN_HAND) return false;
             BlockEntity be = level.getBlockEntity(pos);
+            if (isSpawnCircle(be)) {
+                if (!(player instanceof ServerPlayer sp)) return true;
+                UUID casterId = caster(be);
+                if (casterId != null && !casterId.equals(sp.getUUID())) {
+                    sp.displayClientMessage(Component.translatable("msg.mahou_familiars.ritual_not_yours"), true);
+                    return true;
+                }
+                if (circleHasCloth(be)) {
+                    // Rolled up into a Spawn Scroll.
+                    level.removeBlock(pos, false);
+                    ItemStack scroll = new ItemStack(ModItems.SPAWN_SCROLL.get());
+                    if (!sp.getInventory().add(scroll)) sp.drop(scroll, false);
+                    ((ServerLevel) level).sendParticles(ParticleTypes.ENCHANT, pos.getX() + 0.5, pos.getY() + 0.2, pos.getZ() + 0.5, 60, 0.6, 0.2, 0.6, 0.8);
+                    level.playSound(null, pos, SoundEvents.BOOK_PAGE_TURN, SoundSource.PLAYERS, 1.0f, 0.8f);
+                    sp.displayClientMessage(Component.translatable("msg.mahou_familiars.spawn_scroll_done"), true);
+                } else {
+                    // No cloth: the circle comes alive right where it is.
+                    com.mtfamiliars.item.SpawnScrollItem.place(level, pos, sp);
+                }
+                return true;
+            }
             if (!isFamiliariseCircle(be)) return false;
             if (!(player instanceof ServerPlayer sp)) return true;
 
@@ -150,6 +190,12 @@ public final class ScrollRitual {
             MinecraftServer server = sl.getServer();
             server.tell(new TickTask(server.getTickCount() + 1, () -> {
                 BlockEntity be = sl.getBlockEntity(pos);
+                if (isSpawnCircle(be)) {
+                    sl.sendParticles(ParticleTypes.HAPPY_VILLAGER, pos.getX() + 0.5, pos.getY() + 0.2, pos.getZ() + 0.5, 20, 0.5, 0.1, 0.5, 0.0);
+                    sp.displayClientMessage(Component.translatable(circleHasCloth(be)
+                            ? "msg.mahou_familiars.spawn_ready_cloth" : "msg.mahou_familiars.spawn_ready"), true);
+                    return;
+                }
                 if (!isFamiliariseCircle(be)) return;
                 sl.sendParticles(ParticleTypes.ENCHANT, pos.getX() + 0.5, pos.getY() + 0.2, pos.getZ() + 0.5, 30, 0.5, 0.1, 0.5, 0.5);
                 sp.displayClientMessage(Component.translatable(circleHasCloth(be)

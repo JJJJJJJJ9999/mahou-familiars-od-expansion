@@ -79,6 +79,14 @@ public final class MahouCompat {
 
     /** Adds mahou (Od) up to the player's max and updates their mahou bar. Used by the Head's Od regen. */
     public static void addMahou(net.minecraft.server.level.ServerPlayer player, int amount) {
+        addMahou(player, amount, true);
+    }
+
+    /**
+     * @param sync send the mahou bar update now. Mahou Tsukai's update packet carries the player's whole mahou state,
+     *             so the Head regen only sends it every 5 seconds (Mahou Tsukai also sends it on its own regen).
+     */
+    public static void addMahou(net.minecraft.server.level.ServerPlayer player, int amount, boolean sync) {
         if (amount <= 0) return;
         init();
         if (getPlayerMahou == null || getMaxMana == null || getStoredMana == null || setStoredMana == null) return;
@@ -89,7 +97,7 @@ public final class MahouCompat {
             int stored = ((Number) getStoredMana.invoke(mahou)).intValue();
             if (stored >= max) return;
             setStoredMana.invoke(mahou, Math.min(max, stored + amount));
-            if (updateClientMahou != null) updateClientMahou.invoke(null, player, mahou);
+            if (sync && updateClientMahou != null) updateClientMahou.invoke(null, player, mahou);
         } catch (Throwable t) {
             warn(t);
         }

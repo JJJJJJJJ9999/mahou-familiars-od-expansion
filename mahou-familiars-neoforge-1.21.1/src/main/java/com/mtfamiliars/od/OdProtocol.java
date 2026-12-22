@@ -19,6 +19,7 @@ public final class OdProtocol {
     public static final int S_VISUAL = 1;      // entityId, flow, mode, alloc[4], colour, leak radius
     public static final int S_LEAK_SCAN = 2;   // radius, count, {id, x, y, z, height, colour}
     public static final int S_FAMILIAR_GLOW = 3; // count, {uuid}
+    public static final int S_SPAWN_CIRCLE = 4; // pos, rate: open a Spawn circle's controls
 
     // client -> server
     public static final int C_TOGGLE_FLOW = 0;
@@ -27,6 +28,7 @@ public final class OdProtocol {
     public static final int C_TALISMAN_LOAD = 3; // hand
     public static final int C_TALISMAN_RENAME = 4; // hand, name
     public static final int C_SET_COLOUR = 5;  // rgb
+    public static final int C_SPAWN_RATE = 6;  // pos, rate: set a Spawn circle's spawns per second
 
     public static final int MAX_SCAN = 256;
     public static final int MAX_NAME = 50;
@@ -52,7 +54,7 @@ public final class OdProtocol {
     public static OdAllocation readAlloc(FriendlyByteBuf buf) {
         int[] v = new int[OdAllocation.PARTS];
         for (int i = 0; i < v.length; i++) v[i] = buf.readUnsignedByte();
-        return OdAllocation.of(v);
+        return OdAllocation.raw(v);
     }
 
     public static byte[] self(OdData d, int maxMahou) {

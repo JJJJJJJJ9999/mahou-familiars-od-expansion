@@ -17,12 +17,12 @@ import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.resources.ResourceLocation;
 
 /**
- * The Od armour: an energy shell in the player's aura colour (the charged-creeper swirl) over every body part with at least 10% of the
+ * The Od armour: an energy shell in the player's aura colour (a neutral swirl texture, so the tint is exactly the chosen colour) over every body part with at least 10% of the
  * player's Od, shown while Od flow is on and the player isn't hiding it ("No Leakage"). One extra model pass, the
  * same cost as a piece of armour.
  */
 public class OdAuraLayer extends RenderLayer<AbstractClientPlayer, PlayerModel<AbstractClientPlayer>> {
-    private static final ResourceLocation SWIRL = ResourceLocation.withDefaultNamespace("textures/entity/creeper/creeper_armor.png");
+    private static final ResourceLocation SWIRL = ResourceLocation.fromNamespaceAndPath("mahou_familiars", "textures/entity/od_swirl.png");
     private final HumanoidModel<AbstractClientPlayer> model;
 
     public OdAuraLayer(RenderLayerParent<AbstractClientPlayer, PlayerModel<AbstractClientPlayer>> parent, EntityModelSet models) {

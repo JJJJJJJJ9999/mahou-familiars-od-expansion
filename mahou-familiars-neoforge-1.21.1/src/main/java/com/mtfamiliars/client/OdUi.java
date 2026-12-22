@@ -38,8 +38,9 @@ public final class OdUi {
 
     static void renderHud(GuiGraphics g) {
         Minecraft mc = Minecraft.getInstance();
-        if (mc.options.hideGui || mc.player == null || !OdClient.leaking() || OdClient.leakRadius <= 0) return;
-        Component text = Component.translatable("gui.mahou_familiars.leak_hud", (int) OdClient.leakRadius, OdClient.markers().size());
+        if (mc.options.hideGui || mc.player == null || !OdClient.leaking() || com.mtfamiliars.client.od.LeakDetector.radius() <= 0) return;
+        Component text = Component.translatable("gui.mahou_familiars.leak_hud", (int) com.mtfamiliars.client.od.LeakDetector.radius(),
+                com.mtfamiliars.client.od.LeakDetector.count());
         g.drawString(mc.font, text, (g.guiWidth() - mc.font.width(text)) / 2, 4, 0xFFD49BFF, true);
     }
 }

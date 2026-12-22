@@ -3,84 +3,91 @@ package com.mtfamiliars.client.od;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.BufferUploader;
-import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.MeshData;
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.Tesselator;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.renderer.GameRenderer;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
-import org.joml.Matrix4fStack;
-
-import java.util.List;
+import org.joml.Matrix4f;
+import org.joml.Vector4f;
 
 /**
- * Od Leak "thermal vision" for creatures too far away for the client to have loaded (nearby ones get the real
- * glowing outline instead): a coloured box drawn through walls. One small batched draw per frame.
+ * Od Leak marks: a small, fixed-size circle on screen over every creature the leak senses, in its colour, at 30%
+ * opacity so the creature still shows through. All circles go to the graphics card in a single draw, and each
+ * creature costs one point projected onto the screen.
  */
 public final class LeakMarkers {
+    private static final ResourceLocation DOT = ResourceLocation.fromNamespaceAndPath("mahou_familiars", "textures/gui/esp_dot.png");
+    /** Circle size in GUI pixels; never changes with distance. */
+    private static final float SIZE = 9f;
+    private static final int ALPHA = 77; // 30% opaque
+
+    private static final Matrix4f VIEW_PROJ = new Matrix4f();
+    private static final Vector4f V = new Vector4f();
+    private static double camX, camY, camZ;
+    private static float partial;
+    private static boolean captured;
+
     private LeakMarkers() {}
 
+    /** Remembers this frame's camera, so the HUD pass can place the circles. */
     public static void render(RenderLevelStageEvent event) {
         if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_TRANSLUCENT_BLOCKS) return;
-        List<OdClient.Marker> markers = OdClient.markers();
-        Minecraft mc = Minecraft.getInstance();
-        if (markers.isEmpty() || mc.level == null) return;
-        int far = 0;
-        for (OdClient.Marker m : markers) if (mc.level.getEntity(m.id()) == null) far++;
-        if (far == 0) return;
         Vec3 cam = event.getCamera().getPosition();
+        camX = cam.x;
+        camY = cam.y;
+        camZ = cam.z;
+        VIEW_PROJ.set(event.getProjectionMatrix()).mul(event.getModelViewMatrix());
+        partial = event.getPartialTick().getGameTimeDeltaPartialTick(false);
+        captured = true;
+    }
 
-        Matrix4fStack mv = RenderSystem.getModelViewStack();
-        mv.pushMatrix();
-        mv.identity();
-        mv.mul(event.getModelViewMatrix());
-        RenderSystem.applyModelViewMatrix();
-        RenderSystem.disableDepthTest();
+    public static void renderScreen(GuiGraphics g) {
+        int count = LeakDetector.count();
+        Minecraft mc = Minecraft.getInstance();
+        if (!captured || count == 0 || mc.level == null) return;
+        int[] ids = LeakDetector.ids();
+        int[] colours = LeakDetector.colours();
+        float sw = g.guiWidth(), sh = g.guiHeight(), half = SIZE / 2f;
+        Matrix4f m = g.pose().last().pose();
+        g.flush();
+        BufferBuilder bb = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX_COLOR);
+        int drawn = 0;
+        for (int i = 0; i < count && i < ids.length; i++) {
+            Entity e = mc.level.getEntity(ids[i]);
+            if (e == null) continue; // left the client since the last pass
+            double x = e.xo + (e.getX() - e.xo) * partial;
+            double y = e.yo + (e.getY() - e.yo) * partial + e.getBbHeight() * 0.5;
+            double z = e.zo + (e.getZ() - e.zo) * partial;
+            V.set((float) (x - camX), (float) (y - camY), (float) (z - camZ), 1f);
+            VIEW_PROJ.transform(V);
+            if (V.w < 0.05f) continue; // behind you
+            float sx = (V.x / V.w * 0.5f + 0.5f) * sw;
+            float sy = (0.5f - V.y / V.w * 0.5f) * sh;
+            if (sx < -half || sy < -half || sx > sw + half || sy > sh + half) continue;
+            int c = colours[i];
+            float x0 = sx - half, y0 = sy - half, x1 = sx + half, y1 = sy + half;
+            int argb = ALPHA << 24 | (c & 0xFFFFFF);
+            bb.addVertex(m, x0, y1, 0).setUv(0, 1).setColor(argb);
+            bb.addVertex(m, x1, y1, 0).setUv(1, 1).setColor(argb);
+            bb.addVertex(m, x1, y0, 0).setUv(1, 0).setColor(argb);
+            bb.addVertex(m, x0, y0, 0).setUv(0, 0).setColor(argb);
+            drawn++;
+        }
+        MeshData built = bb.build();
+        if (built == null) return;
+        RenderSystem.setShader(GameRenderer::getPositionTexColorShader);
+        RenderSystem.setShaderTexture(0, DOT);
         RenderSystem.enableBlend();
         RenderSystem.defaultBlendFunc();
-        RenderSystem.setShader(GameRenderer::getPositionColorShader);
-
-        BufferBuilder b = Tesselator.getInstance().begin(VertexFormat.Mode.DEBUG_LINES, DefaultVertexFormat.POSITION_COLOR);
-        for (OdClient.Marker m : markers) {
-            if (mc.level.getEntity(m.id()) != null) continue; // loaded: has a real outline
-            float x = (float) (m.x() - cam.x);
-            float y = (float) (m.y() - cam.y);
-            float z = (float) (m.z() - cam.z);
-            float w = 0.4f;
-            float h = Math.max(0.5f, m.height());
-            int r = (m.colour() >> 16) & 255;
-            int g = (m.colour() >> 8) & 255;
-            int bl = m.colour() & 255;
-            box(b, x - w, y, z - w, x + w, y + h, z + w, r, g, bl);
-        }
-        MeshData mesh = b.build();
-        if (mesh != null) BufferUploader.drawWithShader(mesh);
-
+        RenderSystem.disableDepthTest();
+        BufferUploader.drawWithShader(built);
         RenderSystem.enableDepthTest();
-        RenderSystem.disableBlend();
-        mv.popMatrix();
-        RenderSystem.applyModelViewMatrix();
-    }
-
-    private static void line(BufferBuilder b, float x0, float y0, float z0, float x1, float y1, float z1, int r, int g, int bl) {
-        b.addVertex(x0, y0, z0).setColor(r, g, bl, 220);
-        b.addVertex(x1, y1, z1).setColor(r, g, bl, 220);
-    }
-
-    private static void box(BufferBuilder b, float x0, float y0, float z0, float x1, float y1, float z1, int r, int g, int bl) {
-        line(b, x0, y0, z0, x1, y0, z0, r, g, bl);
-        line(b, x1, y0, z0, x1, y0, z1, r, g, bl);
-        line(b, x1, y0, z1, x0, y0, z1, r, g, bl);
-        line(b, x0, y0, z1, x0, y0, z0, r, g, bl);
-        line(b, x0, y1, z0, x1, y1, z0, r, g, bl);
-        line(b, x1, y1, z0, x1, y1, z1, r, g, bl);
-        line(b, x1, y1, z1, x0, y1, z1, r, g, bl);
-        line(b, x0, y1, z1, x0, y1, z0, r, g, bl);
-        line(b, x0, y0, z0, x0, y1, z0, r, g, bl);
-        line(b, x1, y0, z0, x1, y1, z0, r, g, bl);
-        line(b, x1, y0, z1, x1, y1, z1, r, g, bl);
-        line(b, x0, y0, z1, x0, y1, z1, r, g, bl);
     }
 }

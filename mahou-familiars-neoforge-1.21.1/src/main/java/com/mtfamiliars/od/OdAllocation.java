@@ -3,7 +3,8 @@ package com.mtfamiliars.od;
 import java.util.Arrays;
 
 /**
- * How Od is split between head, torso, arms and legs. Always whole percentages that add up to exactly 100.
+ * How Od is split between head, torso, arms and legs: whole percentages, each 0..100. Each part is set on its own;
+ * the total may be under 100 (some Od left unused) but a split over 100 is never saved (see {@link #valid()}).
  * Immutable: every change returns a new allocation.
  */
 public final class OdAllocation {
@@ -18,17 +19,24 @@ public final class OdAllocation {
         this.pct = pct;
     }
 
-    /** Builds an allocation from any 4 values, fixing them so they are 0..100 and add up to 100. */
+    /** Exactly these 4 values (each clamped to 0..100), even if they add up to more than 100. */
+    public static OdAllocation raw(int[] values) {
+        if (values == null || values.length != PARTS) return BALANCED;
+        int[] v = new int[PARTS];
+        for (int i = 0; i < PARTS; i++) v[i] = Math.max(0, Math.min(100, values[i]));
+        return new OdAllocation(v);
+    }
+
+    /** For loading saved data: like {@link #raw}, but a total over 100 is scaled down to 100. */
     public static OdAllocation of(int[] values) {
         if (values == null || values.length != PARTS) return BALANCED;
         int[] v = new int[PARTS];
         long sum = 0;
         for (int i = 0; i < PARTS; i++) {
-            v[i] = Math.max(0, values[i]);
+            v[i] = Math.max(0, Math.min(100, values[i]));
             sum += v[i];
         }
-        if (sum == 0) return BALANCED;
-        if (sum == 100) return new OdAllocation(v);
+        if (sum <= 100) return new OdAllocation(v);
         double[] weights = new double[PARTS];
         for (int i = 0; i < PARTS; i++) weights[i] = v[i];
         return new OdAllocation(distribute(100, weights));
@@ -63,25 +71,23 @@ public final class OdAllocation {
         return pct.clone();
     }
 
-    /**
-     * Sets one part to {@code value}% and spreads the remaining Od over the other parts, keeping their
-     * proportions to each other (evenly if they were all empty). This is what dragging one slider does.
-     */
+    /** Sets one part to {@code value}% and leaves the others alone (this is what dragging one slider does). */
     public OdAllocation with(OdPart part, int value) {
-        int idx = part.ordinal();
-        value = Math.max(0, Math.min(100, value));
-        double[] weights = new double[PARTS];
-        double otherSum = 0;
-        for (int i = 0; i < PARTS; i++) {
-            if (i == idx) continue;
-            weights[i] = pct[i];
-            otherSum += pct[i];
-        }
-        if (otherSum <= 0) for (int i = 0; i < PARTS; i++) if (i != idx) weights[i] = 1;
-        weights[idx] = 0;
-        int[] rest = distribute(100 - value, weights);
-        rest[idx] = value;
-        return new OdAllocation(rest);
+        int[] v = pct.clone();
+        v[part.ordinal()] = Math.max(0, Math.min(100, value));
+        return new OdAllocation(v);
+    }
+
+    /** Sum of all four parts. */
+    public int total() {
+        int t = 0;
+        for (int v : pct) t += v;
+        return t;
+    }
+
+    /** A split can only be used / saved if it adds up to 100% or less. */
+    public boolean valid() {
+        return total() <= 100;
     }
 
     /** Splits {@code total} into whole numbers proportional to the weights (largest remainder method). */

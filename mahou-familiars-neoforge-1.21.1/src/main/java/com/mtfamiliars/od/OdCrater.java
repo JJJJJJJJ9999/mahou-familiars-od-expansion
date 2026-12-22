@@ -4,8 +4,6 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.sounds.SoundEvents;
-import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.LiquidBlock;
@@ -26,9 +24,9 @@ import java.util.function.BiPredicate;
  */
 public final class OdCrater {
     /** Blocks examined per tick across all craters. */
-    private static final int CHECKS_PER_TICK = 6000;
+    private static final int CHECKS_PER_TICK = 3000;
     /** Blocks removed per tick across all craters (lighting updates are the expensive part). */
-    private static final int REMOVALS_PER_TICK = 900;
+    private static final int REMOVALS_PER_TICK = 300; // keeps block-change traffic to nearby players small
 
     /** A crater only takes blocks you could mine bare-handed in this many ticks (20 = 1 second). */
     private static final float MAX_BREAK_TICKS = 20.0f;
@@ -56,7 +54,6 @@ public final class OdCrater {
         Vec3 look = p.getViewVector(1.0f);
         Direction into = Direction.getNearest(look.x, look.y, look.z);
         JOBS.add(new PyramidJob(p, p.serverLevel(), pos, into, size, true));
-        p.serverLevel().playSound(null, pos, SoundEvents.GENERIC_EXPLODE.value(), SoundSource.PLAYERS, 0.6f + size * 0.02f, 1.3f);
     }
 
     /** Punching a creature bare-handed: the same crater as breaking a block, starting where the creature is. */
@@ -70,6 +67,17 @@ public final class OdCrater {
         Direction into = Direction.getNearest(look.x, look.y, look.z);
         BlockPos origin = BlockPos.containing(target.getX(), target.getY() + target.getBbHeight() * 0.5, target.getZ());
         JOBS.add(new PyramidJob(p, p.serverLevel(), origin, into, size, false));
+    }
+
+    /**
+     * Gandr: a pyramid crater pointing along the shot, {@code size} blocks across at the impact (1 = just the block
+     * hit). {@code caster} is who the claim / protection checks are made for.
+     */
+    public static void gandr(ServerPlayer caster, ServerLevel level, BlockPos origin, Direction into, int size) {
+        if (size < 1) return;
+        Job job = new PyramidJob(caster, level, origin, into, size, false);
+        job.gandr = true;
+        JOBS.add(job);
     }
 
     /** Landing: a bowl-shaped crater under the player, {@code radius} blocks wide on each side, half as deep. */
@@ -100,9 +108,16 @@ public final class OdCrater {
                     BlockState state = job.level.getBlockState(pos);
                     if (state.isAir() || state.getBlock() instanceof LiquidBlock) continue;
                     if (state.getDestroySpeed(job.level, pos) < 0) continue; // bedrock, barriers...
-                    // Only blocks you could break bare-handed within about a second at your current mining speed
-                    // (so obsidian only once your Arms make you fast enough).
-                    if (state.getDestroyProgress(job.player, job.level, pos) * MAX_BREAK_TICKS < 1.0f) continue;
+                    if (job.gandr) {
+                        // Gandr: everything except obsidian (and the block entity / liquid / unbreakable rules above)
+                        if (state.is(net.minecraft.world.level.block.Blocks.OBSIDIAN)
+                                || state.is(net.minecraft.world.level.block.Blocks.CRYING_OBSIDIAN)) continue;
+                        if (com.mtfamiliars.compat.TangibleWall.isBorderBlock(job.level, pos)) continue;
+                    } else if (state.getDestroyProgress(job.player, job.level, pos) * MAX_BREAK_TICKS < 1.0f) {
+                        // Fists: only blocks you could break bare-handed within about a second at your current
+                        // mining speed (so obsidian only once your Arms make you fast enough).
+                        continue;
+                    }
                     if (job.level.getBlockEntity(pos) != null) continue; // never wipe chests and machines
                     if (!canBreak.test(job.player, pos)) continue;
                     job.level.setBlock(pos, Blocks.AIR.defaultBlockState(), 2 | 16);
@@ -124,6 +139,8 @@ public final class OdCrater {
         final ServerLevel level;
         /** A block not to touch (the block the player broke themselves), or null. */
         final BlockPos skip;
+        /** Gandr's rules instead of the fist's (no mining-speed limit; obsidian spared). */
+        boolean gandr;
         int i;
         int total;
 

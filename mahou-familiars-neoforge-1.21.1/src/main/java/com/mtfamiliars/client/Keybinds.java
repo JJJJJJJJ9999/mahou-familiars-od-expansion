@@ -32,9 +32,9 @@ public final class Keybinds {
     public static final KeyMapping OD_SCREEN = new KeyMapping("key.mahou_familiars.od_screen",
             InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_U, CATEGORY);
 
-    /** Hold to pick how your Od looks from outside (No Leakage / Contained / Mana Leak). Default: Y */
+    /** Hold to pick how your Od looks from outside (No Leakage / Contained / Od Leak). Default: J */
     public static final KeyMapping OD_WHEEL = new KeyMapping("key.mahou_familiars.od_wheel",
-            InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_Y, CATEGORY);
+            InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_J, CATEGORY);
 
     private Keybinds() {}
 }

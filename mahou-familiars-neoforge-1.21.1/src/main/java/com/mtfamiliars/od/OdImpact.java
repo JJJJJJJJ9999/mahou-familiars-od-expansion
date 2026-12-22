@@ -20,7 +20,7 @@ import java.util.UUID;
 public final class OdImpact {
     /** Max mahou where punch shockwaves begin, and where they reach full size. */
     public static final int SHOCKWAVE_START = 5_000;
-    public static final int SHOCKWAVE_FULL = 20_000;
+    public static final int SHOCKWAVE_FULL = OdStats.CAP_MAHOU;
     /** Shockwave radius (blocks) at full size. */
     public static final double SHOCKWAVE_MAX_RADIUS = 10.0;
     /** Share of the punch damage the shockwave deals to everything else it hits. */
@@ -62,7 +62,7 @@ public final class OdImpact {
             if (e != target && dmg > 0) e.hurt(level.damageSources().playerAttack(p), dmg * (float) falloff);
         }
 
-        // ring of dust and air blasts, and a boom that grows with the shockwave
+        // ring of dust and air blasts
         int count = (int) (12 + radius * 6);
         for (int i = 0; i < count; i++) {
             double a = i * (Math.PI * 2 / count);
@@ -70,7 +70,6 @@ public final class OdImpact {
                     1, Math.cos(a) * 0.3, 0.02, Math.sin(a) * 0.3, 0.15);
         }
         level.sendParticles(t > 0.6 ? ParticleTypes.EXPLOSION_EMITTER : ParticleTypes.EXPLOSION, c.x, c.y, c.z, 1, 0, 0, 0, 0);
-        level.playSound(null, c.x, c.y, c.z, SoundEvents.GENERIC_EXPLODE.value(), SoundSource.PLAYERS, (float) (0.4 + 1.6 * t), (float) (1.5 - 0.7 * t));
         level.playSound(null, c.x, c.y, c.z, SoundEvents.PLAYER_ATTACK_KNOCKBACK, SoundSource.PLAYERS, (float) (0.8 + t), 0.7f);
     }
 
@@ -100,7 +99,5 @@ public final class OdImpact {
             level.sendParticles(ParticleTypes.CLOUD, p.getX() + Math.cos(a) * radius, p.getY() + 0.2, p.getZ() + Math.sin(a) * radius,
                     1, Math.cos(a) * 0.2, 0.05, Math.sin(a) * 0.2, 0.1);
         }
-        level.playSound(null, p.getX(), p.getY(), p.getZ(), SoundEvents.GENERIC_EXPLODE.value(), SoundSource.PLAYERS, (float) (0.6 + 1.4 * t), (float) (1.2 - 0.5 * t));
-        level.playSound(null, p.getX(), p.getY(), p.getZ(), SoundEvents.ANVIL_LAND, SoundSource.PLAYERS, (float) (0.4 + 0.6 * t), 0.5f);
     }
 }

@@ -194,8 +194,16 @@ public final class FamiliarCombat {
         };
     }
 
+    /**
+     * Steered straight by its move control rather than by pathfinding: ghasts and phantoms (no path navigation), and
+     * vexes, which fly through walls (pathfinding would route them around, or fail inside a wall).
+     */
+    private static boolean steersDirectly(Mob mob) {
+        return mob instanceof Vex || (mob instanceof FlyingMob && !(mob.getNavigation() instanceof FlyingPathNavigation));
+    }
+
     public static void moveTowards(Mob mob, Entity target, double speed) {
-        if (mob instanceof FlyingMob && !(mob.getNavigation() instanceof FlyingPathNavigation)) {
+        if (steersDirectly(mob)) {
             // Ghasts / phantoms have no path navigation; steer their move control directly.
             mob.getMoveControl().setWantedPosition(target.getX(), target.getY() + (mob instanceof Ghast ? 4.0 : 1.5), target.getZ(), speed);
         } else {
@@ -205,7 +213,7 @@ public final class FamiliarCombat {
 
     public static void stopMoving(Mob mob) {
         mob.getNavigation().stop();
-        if (mob instanceof FlyingMob && !(mob.getNavigation() instanceof FlyingPathNavigation)) {
+        if (steersDirectly(mob)) {
             mob.getMoveControl().setWantedPosition(mob.getX(), mob.getY(), mob.getZ(), 0.0);
         }
     }
@@ -298,7 +306,10 @@ public final class FamiliarCombat {
                     return true;
                 }
                 if (dist <= 64.0 && s.specialCooldown <= 0) {
-                    Vec3 h = dragon.head.position();
+                    // Breathed from just in front of the head, so it clears the dragon's own body.
+                    Vec3 head = dragon.head.position();
+                    Vec3 aim = new Vec3(t.getX() - head.x, t.getY(0.5) - head.y, t.getZ() - head.z);
+                    Vec3 h = head.add(aim.normalize().scale(3.0));
                     level.levelEvent(null, 1017, dragon.blockPosition(), 0); // dragon shoot sound
                     Projectiles.dragonFireball(level, dragon, t.getX() - h.x, t.getY(0.5) - h.y, t.getZ() - h.z, h.x, h.y, h.z);
                     s.specialCooldown = 60;

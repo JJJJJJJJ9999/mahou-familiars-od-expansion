@@ -664,7 +664,8 @@ public final class FamiliarManager {
         }
         FamiliarCombat.setTarget(mob, null);
         mob.getNavigation().stop();
-        mob.setNoAi(true);
+        // Not the dragon: NoAI freezes it on the client (its own vanilla flight is skipped by a mixin instead).
+        if (!(mob instanceof net.minecraft.world.entity.boss.enderdragon.EnderDragon)) mob.setNoAi(true);
         mob.setNoGravity(true);
         mob.setDeltaMovement(Vec3.ZERO);
     }
@@ -693,7 +694,11 @@ public final class FamiliarManager {
         in.flightVelocity = in.flightVelocity.lerp(wish, 0.35);
         BossController.setFacing(mob, in.yaw); // handles the Ender Dragon's reversed model
         mob.setXRot(in.pitch);
+        // A vex passes through walls while you fly it too, like it does on its own.
+        boolean ghostly = mob instanceof net.minecraft.world.entity.monster.Vex;
+        if (ghostly) mob.noPhysics = true;
         mob.move(MoverType.SELF, in.flightVelocity);
+        if (ghostly) mob.noPhysics = false;
         mob.resetFallDistance();
         FamiliarCombat.tick(mob); // its goals are paused, so tick attack cooldowns / charges here
         if (in.attackCooldown > 0) in.attackCooldown--;
@@ -1375,6 +1380,16 @@ public final class FamiliarManager {
         mob.setDeltaMovement(Vec3.ZERO);
         mob.resetFallDistance();
         FamiliarCombat.setTarget(mob, null);
+        cleanse(mob);
+    }
+
+    /** A freshly summoned familiar comes back clean: no harmful effects (poison, wither...), no freezing, no fire. */
+    public static void cleanse(Mob mob) {
+        for (net.minecraft.world.effect.MobEffectInstance inst : new java.util.ArrayList<>(mob.getActiveEffects())) {
+            if (inst.getEffect().value().getCategory() == net.minecraft.world.effect.MobEffectCategory.HARMFUL) mob.removeEffect(inst.getEffect());
+        }
+        mob.setTicksFrozen(0);
+        mob.clearFire();
     }
 
     private static boolean addToWorld(ServerLevel level, Mob mob, FamiliarRecord r) {

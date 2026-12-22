@@ -32,13 +32,17 @@ public final class FamiliarAI {
         mob.targetSelector.removeAllGoals(g -> true);
         FamiliarCombat.setTarget(mob, null);
 
-        // Brain-based mobs (Warden, piglins, goats, ...): drop all brain behaviours so the familiar goals
-        // below drive movement and combat instead (otherwise they wander, sniff, dig, roar on their own).
-        mob.getBrain().removeAllBehaviors();
+        if (!usesNativeAI(mob)) {
+            // Brain-based mobs (Warden, piglins, goats, ...): drop all brain behaviours so the familiar goals
+            // below drive movement and combat instead (otherwise they wander, sniff, dig, roar on their own).
+            mob.getBrain().removeAllBehaviors();
 
-        // The mob's own attack goals would fight ours (and creepers would blow themselves up), so remove them;
-        // FamiliarCombat reimplements their attacks.
-        mob.goalSelector.removeAllGoals(FamiliarAI::isNativeAttackGoal);
+            // The mob's own attack goals would fight ours (and creepers would blow themselves up), so remove them;
+            // FamiliarCombat reimplements their attacks.
+            mob.goalSelector.removeAllGoals(FamiliarAI::isNativeAttackGoal);
+        }
+        // Modded mobs (by default) keep their own attack goals and brain: spells, special abilities and so on.
+        // The familiar system only supplies the target (see FamiliarUpkeepGoal).
 
         mob.goalSelector.addGoal(-2, new PossessedGoal(mob));
         mob.goalSelector.addGoal(-1, new StayGoal(mob));
@@ -63,6 +67,16 @@ public final class FamiliarAI {
         if (!burnsInSun || !mob.getItemBySlot(EquipmentSlot.HEAD).isEmpty()) return;
         mob.setItemSlot(EquipmentSlot.HEAD, ItemCompat.unbreakable(new ItemStack(Items.LEATHER_HELMET)));
         mob.setDropChance(EquipmentSlot.HEAD, 0.0f);
+    }
+
+    /**
+     * True for familiars from other mods while {@code moddedFamiliarsUseOwnAI} is on: they keep their own attack
+     * and spell AI. Vanilla mobs (whose attacks FamiliarCombat rebuilds by hand) and bosses never do.
+     */
+    public static boolean usesNativeAI(Mob mob) {
+        if (!Config.MODDED_NATIVE_AI.get() || BossController.isBoss(mob)) return false;
+        net.minecraft.resources.ResourceLocation key = net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType());
+        return key != null && !key.getNamespace().equals("minecraft") && !key.getNamespace().equals("mahou_familiars");
     }
 
     private static boolean isNativeAttackGoal(Goal goal) {

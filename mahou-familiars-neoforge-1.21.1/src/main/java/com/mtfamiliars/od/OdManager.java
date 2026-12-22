@@ -105,10 +105,9 @@ public final class OdManager {
         if (!d.active() || !p.isAlive()) return;
         OdStats stats = new OdStats(d.lastMaxMahou, d.alloc);
         refundHunger(p, d, stats.hungerReduction());
-        if (d.mode == LeakMode.LEAK) {
-            d.leakTicks++;
-            if (d.leakTicks % 10 == 1) leakScan(p, d);
-        }
+        // Od Leak detection runs on each player's own game now (LeakDetector), so the server no longer searches
+        // the leak's area or sends results.
+        if (d.mode == LeakMode.LEAK) d.leakTicks++;
     }
 
     private static void slowTick(ServerPlayer p, OdData d) {
@@ -127,7 +126,7 @@ public final class OdManager {
             int add = (int) d.mahouCarry;
             if (add > 0) {
                 d.mahouCarry -= add;
-                MahouCompat.addMahou(p, add);
+                MahouCompat.addMahou(p, add, p.tickCount % 100 == 0);
             }
             double heal = s.healthRegen();
             if (heal > 0 && p.getHealth() < p.getMaxHealth() && p.getFoodData().getFoodLevel() >= 7) {
@@ -180,63 +179,6 @@ public final class OdManager {
         d.lastExhaustion = ex;
     }
 
-    // ------------------------------------------------------------------ Mana Leak
-
-    private static void leakScan(ServerPlayer p, OdData d) {
-        double max = OdStats.leakRadius(d.lastMaxMahou);
-        double radius = Math.min(max, 2.0 + d.leakTicks); // expands ~20 blocks a second up to the limit
-        double r2 = radius * radius;
-        AABB box = p.getBoundingBox().inflate(radius);
-        List<Entity> found = p.serverLevel().getEntities(p, box, e -> e instanceof LivingEntity && e.isAlive()
-                && !(e instanceof ArmorStand) && !e.isSpectator() && e.distanceToSqr(p) <= r2);
-        found.sort(Comparator.comparingDouble(e -> e.distanceToSqr(p)));
-        List<Entity> hits = new ArrayList<>();
-        List<Integer> colours = new ArrayList<>();
-        for (Entity e : found) {
-            if (hits.size() >= OdProtocol.MAX_SCAN) break;
-            int c = leakColour(p, e);
-            if (c < 0) continue;
-            hits.add(e);
-            colours.add(c);
-        }
-        final double r = radius;
-        Network.sendOd(p, OdProtocol.build(OdProtocol.S_LEAK_SCAN, b -> {
-            b.writeFloat((float) r);
-            b.writeVarInt(hits.size());
-            for (int i = 0; i < hits.size(); i++) {
-                Entity e = hits.get(i);
-                b.writeVarInt(e.getId());
-                b.writeFloat((float) e.getX());
-                b.writeFloat((float) e.getY());
-                b.writeFloat((float) e.getZ());
-                b.writeFloat(e.getBbHeight());
-                b.writeInt(colours.get(i));
-            }
-        }));
-    }
-
-    private static void sendEmptyScan(ServerPlayer p) {
-        Network.sendOd(p, OdProtocol.build(OdProtocol.S_LEAK_SCAN, b -> {
-            b.writeFloat(0f);
-            b.writeVarInt(0);
-        }));
-    }
-
-    /** Colour a Mana Leak reveals this entity with, or -1 to keep it hidden. */
-    private static int leakColour(ServerPlayer viewer, Entity e) {
-        if (e instanceof Player other) {
-            // Players hiding their Od ("No Leakage") can't be detected.
-            if (other instanceof ServerPlayer sp && get(sp).mode == LeakMode.NONE) return -1;
-            return COLOR_PLAYER;
-        }
-        ResourceLocation key = BuiltInRegistries.ENTITY_TYPE.getKey(e.getType());
-        if (key != null && key.getNamespace().equals("mahou_familiars")) return -1; // body stand-ins
-        if (key != null && !key.getNamespace().equals("minecraft")) return COLOR_MODDED;
-        if (e instanceof NeutralMob n) return n.isAngryAt(viewer) ? COLOR_ENEMY : COLOR_NEUTRAL;
-        if (e instanceof Enemy) return COLOR_ENEMY;
-        return COLOR_PEACEFUL;
-    }
-
     // ------------------------------------------------------------------ syncing
 
     public static void sendSelf(ServerPlayer p, OdData d) {
@@ -262,7 +204,6 @@ public final class OdManager {
         d.flow = on;
         d.leakTicks = 0;
         d.lastExhaustion = -1;
-        if (!on) sendEmptyScan(p);
         changed(p, d);
         p.displayClientMessage(Component.translatable(on ? "msg.mahou_familiars.od_flow_on" : "msg.mahou_familiars.od_flow_off")
                 .withStyle(on ? ChatFormatting.LIGHT_PURPLE : ChatFormatting.GRAY), true);
@@ -279,7 +220,6 @@ public final class OdManager {
         OdData d = get(p);
         d.mode = mode;
         d.leakTicks = 0;
-        if (mode != LeakMode.LEAK) sendEmptyScan(p);
         // Contained / Leak push Od through the body, which switches Od flow on.
         if (mode != LeakMode.NONE && !d.flow) {
             setFlow(p, true);
@@ -296,7 +236,15 @@ public final class OdManager {
             int kind = buf.readUnsignedByte();
             switch (kind) {
                 case OdProtocol.C_TOGGLE_FLOW -> setFlow(p, !get(p).flow);
-                case OdProtocol.C_SET_ALLOC -> setAllocation(p, OdProtocol.readAlloc(buf));
+                case OdProtocol.C_SET_ALLOC -> {
+                    OdAllocation a = OdProtocol.readAlloc(buf);
+                    if (a.valid()) {
+                        setAllocation(p, a);
+                    } else {
+                        p.displayClientMessage(Component.translatable("msg.mahou_familiars.od_over").withStyle(ChatFormatting.RED), true);
+                        sendSelf(p, get(p));
+                    }
+                }
                 case OdProtocol.C_SET_MODE -> setMode(p, LeakMode.byId(buf.readUnsignedByte()));
                 case OdProtocol.C_SET_COLOUR -> {
                     OdData d = get(p);
@@ -304,6 +252,18 @@ public final class OdManager {
                     d.save(p);
                     sendSelf(p, d);
                     broadcastVisual(p, d);
+                }
+                case OdProtocol.C_SPAWN_RATE -> {
+                    net.minecraft.core.BlockPos pos = net.minecraft.core.BlockPos.of(buf.readLong());
+                    float rate = buf.readFloat();
+                    if (Float.isFinite(rate) && p.distanceToSqr(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5) < 64
+                            && p.level().isLoaded(pos)
+                            && p.level().getBlockEntity(pos) instanceof com.mtfamiliars.block.SpawnCircleBlockEntity circle
+                            && circle.canControl(p)) {
+                        circle.setRate(rate);
+                        p.displayClientMessage(Component.translatable("msg.mahou_familiars.spawn_rate_set",
+                                String.format("%.2f", circle.rate())).withStyle(ChatFormatting.GREEN), true);
+                    }
                 }
                 case OdProtocol.C_TALISMAN_LOAD -> loadTalisman(p, buf.readBoolean() ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND);
                 case OdProtocol.C_TALISMAN_RENAME -> {

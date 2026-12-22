@@ -48,6 +48,9 @@ public final class OdAttributes {
 
     /** Applies Od bonuses as base values, or puts vanilla's player defaults back when {@code s} is null. */
     public static void apply(ServerPlayer p, @Nullable OdStats s) {
+        // Keep the same health percentage when Od changes your max health (30/60 -> 10/20 and back).
+        float oldMax = p.getMaxHealth();
+        float oldHealth = p.getHealth();
         set(p, Attributes.ATTACK_DAMAGE, s == null ? OdStats.DEF_ATTACK_DAMAGE : s.attackDamage());
         set(p, Attributes.BLOCK_BREAK_SPEED, s == null ? OdStats.DEF_BREAK_SPEED : s.breakSpeed());
         set(p, Attributes.ATTACK_KNOCKBACK, s == null ? OdStats.DEF_KNOCKBACK : s.knockback());
@@ -61,7 +64,12 @@ public final class OdAttributes {
         set(p, Attributes.MAX_HEALTH, s == null ? OdStats.DEF_MAX_HEALTH : s.maxHealth());
         set(p, Attributes.ARMOR, s == null ? OdStats.DEF_ARMOR : s.armor());
         set(p, Attributes.ARMOR_TOUGHNESS, s == null ? OdStats.DEF_TOUGHNESS : s.toughness());
-        if (p.getHealth() > p.getMaxHealth()) p.setHealth(p.getMaxHealth());
+        float newMax = p.getMaxHealth();
+        if (Math.abs(newMax - oldMax) > 1.0e-3f && oldMax > 0f && p.isAlive()) {
+            p.setHealth(Math.max(0.5f, Math.min(newMax, oldHealth / oldMax * newMax)));
+        } else if (p.getHealth() > newMax) {
+            p.setHealth(newMax);
+        }
     }
 
     private static void set(ServerPlayer p, Holder<Attribute> attribute, double value) {
