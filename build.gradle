@@ -1,0 +1,85 @@
+plugins {
+    id 'eclipse'
+    id 'idea'
+    id 'net.minecraftforge.gradle' version '[6.0.24,6.2)'
+    // Generates the mixin refmap so the vanilla mixins (familiar / Mana Leak glow) work outside the dev environment.
+    id 'org.spongepowered.mixin' version '0.7.+'
+}
+
+version = mod_version
+group = mod_group_id
+
+base {
+    archivesName = "${mod_id}-forge-${minecraft_version}"
+}
+
+java.toolchain.languageVersion = JavaLanguageVersion.of(17)
+
+minecraft {
+    mappings channel: 'official', version: minecraft_version
+    copyIdeResources = true
+
+    runs {
+        configureEach {
+            workingDirectory project.file('run')
+            property 'forge.logging.markers', 'REGISTRIES'
+            property 'forge.logging.console.level', 'debug'
+            mods {
+                "${mod_id}" {
+                    source sourceSets.main
+                }
+            }
+        }
+        client {}
+        server {
+            args '--nogui'
+        }
+    }
+}
+
+repositories {
+    // Used only if you want Mahou Tsukai in the dev environment (see below).
+    maven {
+        url = 'https://cursemaven.com'
+        content { includeGroup 'curse.maven' }
+    }
+}
+
+dependencies {
+    minecraft "net.minecraftforge:forge:${minecraft_version}-${forge_version}"
+    annotationProcessor 'org.spongepowered:mixin:0.8.5:processor'
+
+    // Mahou Tsukai is only needed at runtime (mahou is read by reflection), so the addon compiles without it.
+    // To test inside `gradlew runClient`, put the Mahou Tsukai jar in run/mods, or uncomment and fill in a
+    // CurseForge file id:
+    // runtimeOnly fg.deobf("curse.maven:mahou-tsukai-342543:<fileId>")
+}
+
+mixin {
+    add sourceSets.main, 'mahou_familiars.refmap.json'
+    config 'mahou_familiars.mixins.json'
+}
+
+tasks.named('processResources', ProcessResources).configure {
+    filteringCharset = 'UTF-8'
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+}
+
+tasks.named('jar', Jar).configure {
+    manifest {
+        attributes([
+                'Specification-Title'     : mod_id,
+                'Specification-Vendor'    : mod_authors,
+                'Specification-Version'   : '1',
+                'Implementation-Title'    : project.name,
+                'Implementation-Version'  : project.jar.archiveVersion,
+                'Implementation-Vendor'   : mod_authors,
+                // Mixins that make familiars immune to their own summoner's Mahou Tsukai boundaries.
+                'MixinConfigs'            : 'mahou_familiars.mixins.json'
+        ])
+    }
+    finalizedBy 'reobfJar'
+}
